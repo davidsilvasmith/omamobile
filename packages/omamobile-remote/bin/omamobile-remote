@@ -143,11 +143,16 @@ panel_off() { dpms_off || bl_power_off; }
 # A phone's display can be off while the session is unlocked. grim then waits
 # for a frame that never comes or aborts Hyprland (#1238). Hardware keys do not
 # wake this phone's display (key_press_enables_dpms is off, as on Android), so
-# ask Hyprland to switch it on, with the same dispatcher the phone uses to
-# switch it off. No key reaches the app that has focus.
+# call omarchy-brightness-display on (which clears bl_power to 0 and enables
+# DPMS), falling back to hyprctl's DPMS dispatcher when that helper is absent.
+# No key reaches the app that has focus.
 wake() {
   if panel_off || [[ ${1:-} == force ]]; then
-    hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null 2>&1
+    if command -v omarchy-brightness-display >/dev/null 2>&1; then
+      omarchy-brightness-display on >/dev/null 2>&1
+    else
+      hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null 2>&1
+    fi
     pause 1.5
   fi
 }
