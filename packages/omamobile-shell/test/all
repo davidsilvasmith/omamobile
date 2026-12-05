@@ -1495,4 +1495,12 @@ elif [[ $rc != 0 ]]; then
 else
   pass "Back threshold feedback: once per gesture, both edges and retreat"
 fi
+rc=0; out=$(python3 -B test/clock-wake.py 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "system clock wake refresh # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" | grep -vE '^(PASS|QDEBUG)' >&2; fail "system clock wake refresh (test/clock-wake.py)"
+else
+  pass "system clock wake refresh (Bar, QuickSettings, Home widgets, countdown)"
+fi
 env -u OMAMOBILE_POWER_KEY_ANDROID bash test/power-overlap.sh || fail "overlapping power-key presses"

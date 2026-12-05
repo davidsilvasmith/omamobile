@@ -628,9 +628,21 @@ Item {
       }
     }
   }
+  Loader {
+    id: wakeLink
+    source: Qt.resolvedUrl("../omamobile.bar/WakeLinkClient.qml")
+  }
+  readonly property bool wakeWaking: !!(wakeLink.item && wakeLink.item.waking)
+  Connections {
+    target: wakeLink.item
+    function onWakingChanged() {
+      if (wakeLink.item && wakeLink.item.waking) blPower.reload()
+    }
+  }
+
   // The app drawer covers it once fully open (its surface is always mapped,
   // so it has no openlayer event to go by; drawerProgress below).
-  readonly property bool homeShown: HomeModel.homeShown(owlPanelOff, appOnScreen, coveringLayers) && drawerProgress < 1
+  readonly property bool homeShown: HomeModel.homeShown(owlPanelOff, appOnScreen, coveringLayers) && drawerProgress < 1 && !wakeWaking
   readonly property bool owlPaused: !homeShown
   // The app drawer (omamobile.launcher's root, through its DrawerLink.js,
   // which DrawerLinkClient.qml beside it imports), for the swipe up and for
