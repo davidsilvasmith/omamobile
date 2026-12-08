@@ -247,7 +247,41 @@ done
 grep -q 'camera-start-started' "$cam" && grep -q 'sync -f "$marker"' "$cam" || fail "omamobile-camera-start writes and syncs a hang marker"
 cmp -s vendor/modprobe.d/omamobile-camera.conf ../omamobile-device-cheetah/vendor/modprobe.d/omamobile-camera.conf 2>/dev/null \
   || [[ ! -d ../omamobile-device-cheetah ]] || fail "the camera blacklist drifted from the cheetah package"
-pass "the camera drivers never autoload; omamobile-camera-start loads them from a timer, on panther's CSIS"
+
+mkdir -p "$tmp/cambin" "$tmp/camcsis" "$tmp/camfw" "$tmp/camvar"
+cat > "$tmp/cambin/modprobe" <<'SH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$CAM_MODLOG"
+SH
+cat > "$tmp/cambin/udevadm" <<'SH'
+#!/bin/bash
+exit 0
+SH
+chmod +x "$tmp/cambin/modprobe" "$tmp/cambin/udevadm"
+runcam() {
+  CAM_MODLOG=$tmp/cam.mods PATH=$tmp/cambin:$PATH \
+    OMAMOBILE_CAMERA_MARKER=$tmp/camvar/camera-start-started \
+    OMAMOBILE_CAMERA_CSIS_PATH=$tmp/camcsis \
+    OMAMOBILE_CAMERA_FW_DIR=$1 \
+    bin/omamobile-camera-start "${@:2}"
+}
+: > "$tmp/cam.mods"
+runcam "$tmp/no-such-fw" > "$tmp/cam.log" 2>&1 || fail "camera-start exits 0 when firmware is absent"
+[[ ! -s $tmp/cam.mods ]] || fail "camera-start does not probe modules without firmware"
+[[ ! -e $tmp/camvar/camera-start-started ]] || fail "missing firmware leaves no hang marker"
+grep -q 'tools/extract-camera-data' "$tmp/cam.log" || fail "missing firmware points at tools/extract-camera-data"
+grep -q 's5kgm5-tele.bin' "$tmp/cam.log" && fail "panther has no telephoto: s5kgm5-tele.bin is not required"
+: > "$tmp/cam.mods"
+touch "$tmp/camfw/gs201-dcphy.bin" "$tmp/camfw/imx386-uw.bin"
+runcam "$tmp/camfw" > "$tmp/cam.log" 2>&1 || fail "camera-start loads with partial firmware"
+[[ -s $tmp/cam.mods ]] || fail "partial firmware still loads modules"
+grep -q 's5kgn1-main.bin' "$tmp/cam.log" || fail "partial firmware lists remaining missing files"
+: > "$tmp/cam.mods"
+touch "$tmp/camfw/s5kgn1-main.bin" "$tmp/camfw/s5k3j1-front.bin"
+runcam "$tmp/camfw" > "$tmp/cam.log" 2>&1 || fail "camera-start succeeds with complete firmware"
+! grep -q 'missing camera data' "$tmp/cam.log" || fail "complete firmware logs no missing-data warning"
+grep -qx 'gs201_csis' "$tmp/cam.mods" || fail "complete firmware probes panther CSIS module"
+pass "the camera drivers never autoload; omamobile-camera-start loads them from a timer, on panther's CSIS, and reports missing camera firmware"
 # USB is the last gateway: its route outlives an unplug, so ahead of Wi-Fi
 # it sent IPv4 into a dead cable (seen on raven, 2026-10-28).
 net=vendor/systemd/network/20-usb-gadget.network

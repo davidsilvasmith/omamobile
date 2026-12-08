@@ -18,7 +18,11 @@
 # the cameras off; "omamobile-camera-start --retry" tries again.
 set -uo pipefail
 
-marker=/var/lib/omamobile/camera-start-started
+marker=${OMAMOBILE_CAMERA_MARKER:-/var/lib/omamobile/camera-start-started}
+csis=${OMAMOBILE_CAMERA_CSIS_PATH:-/sys/bus/platform/devices/1a460000.csis}
+fw_dir=${OMAMOBILE_CAMERA_FW_DIR:-/usr/lib/firmware/omamobile/camera}
+phy_fw=gs201-dcphy.bin
+sensor_fws=(imx386-uw.bin s5kgn1-main.bin s5k3j1-front.bin s5kgm5-tele.bin)
 log() { echo "omamobile-camera: $*"; }
 
 [[ ${1:-} == --retry ]] && rm -f "$marker"
@@ -27,9 +31,27 @@ if [[ -e $marker ]]; then
   log "after checking the previous boot's log, retry with: omamobile-camera-start --retry"
   exit 0
 fi
-if [[ ! -e /sys/bus/platform/devices/1a460000.csis ]]; then
+if [[ ! -e $csis ]]; then
   log "the camera receiver is not enabled in this DTB; nothing to do"
   exit 0
+fi
+
+missing=()
+sensors_present=0
+[[ -f $fw_dir/$phy_fw ]] || missing+=("$phy_fw")
+for f in "${sensor_fws[@]}"; do
+  if [[ -f $fw_dir/$f ]]; then
+    sensors_present=$((sensors_present + 1))
+  else
+    missing+=("$f")
+  fi
+done
+if ((${#missing[@]} > 0)); then
+  log "missing camera data in $fw_dir: ${missing[*]}; generate it with tools/extract-camera-data"
+  if [[ ! -f $fw_dir/$phy_fw ]] || ((sensors_present == 0)); then
+    log "cameras stay off until $phy_fw and at least one sensor data file are installed"
+    exit 0
+  fi
 fi
 
 mkdir -p "${marker%/*}"

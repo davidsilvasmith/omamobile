@@ -510,3 +510,63 @@ assert m.has_key('1c000000000000 0', 116) and m.has_key('1c000000000000 0', 114)
 assert not m.has_key('1c000000000000 0', 113) and not m.has_key('0', 116) and not m.has_key('', 116)
 PY
 pass "off-mode charging: the panel off, a short press ignored, Power held restarts, unplugged powers off, nothing outside a charger boot or with the phone up"
+
+# Camera start (#927): missing sensor/DC-PHY firmware logs clearly and points
+# at tools/extract-camera-data instead of failing silently at 0 media devices.
+mkdir -p "$tmp/cambin" "$tmp/camcsis" "$tmp/camfw" "$tmp/camvar"
+cat > "$tmp/cambin/modprobe" <<'SH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$CAM_MODLOG"
+SH
+cat > "$tmp/cambin/udevadm" <<'SH'
+#!/bin/bash
+exit 0
+SH
+chmod +x "$tmp/cambin/modprobe" "$tmp/cambin/udevadm"
+runcam() {
+  CAM_MODLOG=$tmp/cam.mods PATH=$tmp/cambin:$PATH \
+    OMAMOBILE_CAMERA_MARKER=$tmp/camvar/camera-start-started \
+    OMAMOBILE_CAMERA_CSIS_PATH=$tmp/camcsis \
+    OMAMOBILE_CAMERA_FW_DIR=$1 \
+    bin/omamobile-camera-start "${@:2}"
+}
+# 1. Missing firmware directory: logs missing files + extract-camera-data, loads nothing, leaves no marker
+: > "$tmp/cam.mods"
+runcam "$tmp/no-such-fw" > "$tmp/cam.log" 2>&1 || fail "camera-start exits 0 when firmware is absent"
+[[ ! -s $tmp/cam.mods ]] || fail "camera-start does not probe modules without firmware"
+[[ ! -e $tmp/camvar/camera-start-started ]] || fail "missing firmware leaves no hang marker"
+grep -q 'tools/extract-camera-data' "$tmp/cam.log" || fail "missing firmware points at tools/extract-camera-data"
+grep -q 'gs201-dcphy.bin' "$tmp/cam.log" && grep -q 'imx386-uw.bin' "$tmp/cam.log" || fail "missing firmware lists expected files"
+# 2. Sensor files present without gs201-dcphy.bin: still stays off (PHY cannot configure any link)
+: > "$tmp/cam.mods"
+touch "$tmp/camfw/imx386-uw.bin"
+runcam "$tmp/camfw" > "$tmp/cam.log" 2>&1 || fail "camera-start exits 0 when gs201-dcphy.bin is missing"
+[[ ! -s $tmp/cam.mods ]] || fail "camera-start does not probe modules without gs201-dcphy.bin"
+grep -q 'gs201-dcphy.bin' "$tmp/cam.log" || fail "missing PHY firmware is reported"
+# 3. Partial firmware (PHY + at least one sensor): warns on missing files, loads modules for present sensors
+: > "$tmp/cam.mods"
+touch "$tmp/camfw/gs201-dcphy.bin"
+runcam "$tmp/camfw" > "$tmp/cam.log" 2>&1 || fail "camera-start loads with partial firmware"
+[[ -s $tmp/cam.mods ]] || fail "partial firmware still loads modules"
+grep -q 's5kgn1-main.bin' "$tmp/cam.log" && grep -q 'tools/extract-camera-data' "$tmp/cam.log" || fail "partial firmware logs missing files"
+# 4. Complete firmware: loads cleanly without missing-firmware warning and removes marker
+: > "$tmp/cam.mods"
+touch "$tmp/camfw/s5kgn1-main.bin" "$tmp/camfw/s5k3j1-front.bin" "$tmp/camfw/s5kgm5-tele.bin"
+runcam "$tmp/camfw" > "$tmp/cam.log" 2>&1 || fail "camera-start succeeds with complete firmware"
+[[ ! -e $tmp/camvar/camera-start-started ]] || fail "complete run clears hang marker"
+! grep -q 'missing camera data' "$tmp/cam.log" || fail "complete firmware logs no missing-data warning"
+grep -qx 'imx386' "$tmp/cam.mods" && grep -qx 'sem1215' "$tmp/cam.mods" && grep -qx 'gs201_csis' "$tmp/cam.mods" \
+  || fail "complete firmware probes cheetah sensor, lens, and CSIS modules"
+# 5. Stale hang marker stays off without --retry; --retry clears it; absent CSIS stays quiet
+: > "$tmp/cam.mods"
+date -Is > "$tmp/camvar/camera-start-started"
+runcam "$tmp/camfw" > "$tmp/cam.log" 2>&1 || fail "camera-start stands aside with hang marker"
+[[ ! -s $tmp/cam.mods ]] || fail "hang marker prevents probing"
+runcam "$tmp/camfw" --retry > "$tmp/cam.log" 2>&1 || fail "camera-start --retry clears hang marker"
+[[ -s $tmp/cam.mods && ! -e $tmp/camvar/camera-start-started ]] || fail "--retry probes and removes marker"
+: > "$tmp/cam.mods"
+OMAMOBILE_CAMERA_CSIS_PATH=$tmp/no-such-csis OMAMOBILE_CAMERA_FW_DIR=$tmp/camfw \
+  CAM_MODLOG=$tmp/cam.mods PATH=$tmp/cambin:$PATH OMAMOBILE_CAMERA_MARKER=$tmp/camvar/camera-start-started \
+  bin/omamobile-camera-start > "$tmp/cam.log" 2>&1 || fail "absent CSIS exits 0"
+[[ ! -s $tmp/cam.mods ]] || fail "absent CSIS probes nothing"
+pass "omamobile-camera-start checks camera firmware, logs missing files clearly, and loads modules when ready"
