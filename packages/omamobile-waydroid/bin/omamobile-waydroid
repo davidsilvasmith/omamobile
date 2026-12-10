@@ -21,6 +21,7 @@ WORK=/var/lib/waydroid
 SYSTEM_TYPE=VANILLA
 LCD_DENSITY=480
 MULTI_WINDOWS=true
+SOFTWARE_RENDER=false
 # shellcheck source=/dev/null
 [[ -r $CONF ]] && . "$CONF"
 
@@ -44,12 +45,11 @@ cmd_check() {
   return "$rc"
 }
 
-cmd_props() {
-  need_root
-  [[ -e $WORK/waydroid.cfg ]] || die "not initialized (omamobile-waydroid init)"
-  python3 -I - "$WORK/waydroid.cfg" "$LCD_DENSITY" "$MULTI_WINDOWS" <<'EOF'
+write_waydroid_props() {
+  local cfg_path=$1 density=$2 multi=$3 software=$4
+  python3 -I - "$cfg_path" "$density" "$multi" "$software" <<'EOF'
 import configparser, sys
-path, density, multi = sys.argv[1:4]
+path, density, multi, software = sys.argv[1:5]
 cfg = configparser.ConfigParser()
 cfg.optionxform = str          # Android property names are case sensitive
 cfg.read(path)
@@ -57,13 +57,22 @@ if "properties" not in cfg:
     cfg["properties"] = {}
 p = cfg["properties"]
 p["ro.sf.lcd_density"] = density            # the shell's 3x scale (160 * 3)
-p["persist.waydroid.multi_windows"] = multi  # one Hyprland window per app
+p["persist.waydroid.multi_windows"] = multi  # one Wayland window per app
 p["persist.waydroid.width_padding"] = "0"
 p["persist.waydroid.height_padding"] = "0"
+if software == "true":
+    p["ro.hardware.gralloc"] = "default"
+    p["ro.hardware.egl"] = "swiftshader"
 with open(path, "w") as fh:
     cfg.write(fh)
 print(f"{path}: properties set")
 EOF
+}
+
+cmd_props() {
+  need_root
+  [[ -e $WORK/waydroid.cfg ]] || die "not initialized (omamobile-waydroid init)"
+  write_waydroid_props "$WORK/waydroid.cfg" "$LCD_DENSITY" "$MULTI_WINDOWS" "$SOFTWARE_RENDER"
   waydroid upgrade -o
   harden_config
 }
@@ -81,6 +90,10 @@ render_driver() {
 
 cmd_mesa() {
   need_root
+  if [[ $SOFTWARE_RENDER == true ]]; then
+    echo "omamobile-waydroid: software rendering enabled; skipping vendor Mesa patch"
+    return 0
+  fi
   local img drv
   drv=$(render_driver)
   # Adreno (msm): freedreno in the vendor image drives it as shipped.

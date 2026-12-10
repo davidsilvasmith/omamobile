@@ -9,6 +9,13 @@
 #                                       runs with CONFIG_FILE too (test/all)
 set -uo pipefail
 
+CONF=${WAYDROID_CONF:-/etc/omamobile/waydroid.conf}
+SOFTWARE_RENDER=${SOFTWARE_RENDER:-false}
+if [[ -r $CONF ]]; then
+  conf_sw=$(sed -n 's/^SOFTWARE_RENDER=//p' "$CONF" | tail -n1 | tr -d "\"'")
+  [[ -n $conf_sw ]] && SOFTWARE_RENDER=$conf_sw
+fi
+
 cfg=${CONFIG_FILE:-/proc/config.gz}
 if [[ ! -r $cfg ]]; then
   echo "FAIL: $cfg not readable (CONFIG_IKCONFIG_PROC)" >&2
@@ -101,6 +108,8 @@ if [[ -z ${CONFIG_FILE:-} || -n ${SYSFS_ROOT:-} ]]; then
     else
       echo "MISS  $render is $first_drv but no Adreno GPU is bound"; missing=1
     fi
+  elif [[ $SOFTWARE_RENDER == true ]]; then
+    echo "ok    software rendering enabled (SwiftShader; no GPU render node required)"
   else
     echo "MISS  no panthor render node (GPU-PLAN.md)"; missing=1
   fi

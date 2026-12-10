@@ -108,7 +108,7 @@ render_case() {
   [[ $1 == adreno ]] && { adreno=adreno; shift; }
   local want_rc=$1 want=$2 s=$t/sys-$name
   fake_sys "$s" "$drv" $adreno
-  SYSFS_ROOT=$s CONFIG_FILE=$t/config LXC_CONF=lib/lxc-omamobile.conf lib/omamobile-waydroid-check > "$t/$name.log" || rc=$?
+  WAYDROID_CONF=/dev/null SOFTWARE_RENDER=false SYSFS_ROOT=$s CONFIG_FILE=$t/config LXC_CONF=lib/lxc-omamobile.conf lib/omamobile-waydroid-check > "$t/$name.log" || rc=$?
   [[ $rc == "$want_rc" ]] || { cat "$t/$name.log"; fail "render $name: exit $rc, expected $want_rc"; }
   [[ $(grep -E 'render|/dev/dri' "$t/$name.log") == "$want" ]] \
     || fail "render $name: got
@@ -128,6 +128,44 @@ render_case msm-no-adreno msm_dpu 1 "MISS  /dev/dri/renderD128 is msm_dpu but no
 ok    render node 226:128 is allowed in lxc-omamobile.conf"
 # any other driver: refused as before
 render_case other vc4 1 "MISS  no panthor render node (GPU-PLAN.md)"
+# absent render node (e.g. PowerVR DXT without renderD*): refused when SOFTWARE_RENDER=false
+mkdir -p "$t/sys-none/class/drm"
+rc=0
+WAYDROID_CONF=/dev/null SOFTWARE_RENDER=false SYSFS_ROOT=$t/sys-none CONFIG_FILE=$t/config LXC_CONF=lib/lxc-omamobile.conf lib/omamobile-waydroid-check > "$t/none-off.log" || rc=$?
+[[ $rc == 1 ]] || fail "check passed with no render node and SOFTWARE_RENDER=false"
+grep -qx 'MISS  no panthor render node (GPU-PLAN.md)' "$t/none-off.log" || fail "unexpected message for absent render node"
+# SOFTWARE_RENDER=true via config file allows absent render node (and unsupported node)
+cat > "$t/sw-waydroid.conf" <<'EOF'
+SYSTEM_TYPE=VANILLA
+LCD_DENSITY=480
+MULTI_WINDOWS=true
+SOFTWARE_RENDER=true
+EOF
+rc=0
+WAYDROID_CONF=$t/sw-waydroid.conf SYSFS_ROOT=$t/sys-none CONFIG_FILE=$t/config LXC_CONF=lib/lxc-omamobile.conf lib/omamobile-waydroid-check > "$t/none-sw.log" || rc=$?
+[[ $rc == 0 ]] || { cat "$t/none-sw.log"; fail "check failed with no render node and SOFTWARE_RENDER=true"; }
+grep -qx 'ok    software rendering enabled (SwiftShader; no GPU render node required)' "$t/none-sw.log" || fail "missing software rendering ok line"
+rc=0
+WAYDROID_CONF=$t/sw-waydroid.conf SYSFS_ROOT=$t/sys-other CONFIG_FILE=$t/config LXC_CONF=lib/lxc-omamobile.conf lib/omamobile-waydroid-check > "$t/vc4-sw.log" || rc=$?
+[[ $rc == 0 ]] || { cat "$t/vc4-sw.log"; fail "check failed with vc4 and SOFTWARE_RENDER=true"; }
+grep -qx 'ok    software rendering enabled (SwiftShader; no GPU render node required)' "$t/vc4-sw.log" || fail "vc4 did not honor SOFTWARE_RENDER=true"
+
+# write_waydroid_props(): hardware mode omits swiftshader; software mode sets default gralloc + swiftshader
+eval "$(sed -n '/^write_waydroid_props() {$/,/^}$/p' bin/omamobile-waydroid)"
+declare -F write_waydroid_props >/dev/null || fail "write_waydroid_props() not found in bin/omamobile-waydroid"
+: > "$t/waydroid-hw.cfg"
+write_waydroid_props "$t/waydroid-hw.cfg" 480 true false > /dev/null
+grep -qx 'ro.sf.lcd_density = 480' "$t/waydroid-hw.cfg" || fail "hw cfg missing lcd_density"
+grep -qx 'persist.waydroid.multi_windows = true' "$t/waydroid-hw.cfg" || fail "hw cfg missing multi_windows"
+if grep -q 'swiftshader' "$t/waydroid-hw.cfg"; then fail "hw cfg unexpectedly set swiftshader"; fi
+: > "$t/waydroid-sw.cfg"
+write_waydroid_props "$t/waydroid-sw.cfg" 480 true true > /dev/null
+grep -qx 'ro.hardware.gralloc = default' "$t/waydroid-sw.cfg" || fail "sw cfg missing ro.hardware.gralloc"
+grep -qx 'ro.hardware.egl = swiftshader' "$t/waydroid-sw.cfg" || fail "sw cfg missing ro.hardware.egl"
+# cmd_mesa() skips vendor Mesa G710 patching when SOFTWARE_RENDER=true
+eval "$(sed -n '/^cmd_mesa() {$/,/^}$/p' bin/omamobile-waydroid)"
+need_root() { :; }
+SOFTWARE_RENDER=true cmd_mesa | grep -q 'skipping vendor Mesa patch' || fail "cmd_mesa did not skip in SOFTWARE_RENDER=true"
 # a panthor node is still found behind another driver's first node
 s=$t/sys-second
 fake_sys "$s" msm_dpu adreno
@@ -135,7 +173,7 @@ mkdir -p "$s/bus/platform/drivers/panthor" "$s/devices/platform/mali" "$s/class/
 ln -s ../../../bus/platform/drivers/panthor "$s/devices/platform/mali/driver"
 ln -s ../../../devices/platform/mali "$s/class/drm/renderD129/device"
 echo 226:129 > "$s/class/drm/renderD129/dev"
-SYSFS_ROOT=$s CONFIG_FILE=$t/config lib/omamobile-waydroid-check | grep -cx 'ok    /dev/dri/renderD129 is panthor' >/dev/null \
+SYSFS_ROOT=$s WAYDROID_CONF=/dev/null SOFTWARE_RENDER=false CONFIG_FILE=$t/config lib/omamobile-waydroid-check | grep -cx 'ok    /dev/dri/renderD129 is panthor' >/dev/null \
   || fail "check does not prefer a panthor node over the first one"
 grep -v '^CONFIG_NETFILTER_XTABLES_LEGACY=' "$t/config" > "$t/bad"
 if CONFIG_FILE=$t/bad lib/omamobile-waydroid-check > "$t/bad.log"; then fail "check accepts a config without legacy xtables"; fi
