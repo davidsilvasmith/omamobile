@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Maintainer: David Silva Smith <dave@davidsilvasmith.com>
+#
+# Fast voice dictation and live-preview speech model: Whisper's tiny.en,
+# fetched at build time from the same pinned whisper.cpp model repository
+# commit as omamobile-voice and checked against its sha256 (nothing binary
+# is committed here). omamobile-voice remains the default base.en model in
+# rootfs/packages.omamobile; omamobile-setup-user links every ggml-*.bin in
+# /usr/share/omamobile/voice/models into ~/.local/share/voxtype/models so
+# tiny.en is available immediately for live preview and low-latency Voxtype
+# daemon configurations without runtime Hugging Face downloads.
+pkgname=omamobile-voice-tiny
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+_commit=5359861c739e955e79d9a303bcbc70fb988958b1
+_model=ggml-tiny.en.bin
+pkgdesc="Omamobile: Whisper's tiny.en speech model for fast Voxtype live preview and daemon dictation"
+arch=(any)
+url="https://huggingface.co/ggerganov/whisper.cpp"
+license=(MIT)
+# Not a hard dependency: Omarchy's Remove > Dictation removes voxtype-bin
+# with pacman -Rns, and this package must not refuse that.
+optdepends=('voxtype-bin: the dictation engine that uses this model (in the root image)'
+            'omamobile-voice: default Whisper base.en speech model')
+source=("$_model-$_commit::https://huggingface.co/ggerganov/whisper.cpp/resolve/$_commit/$_model"
+        LICENSE.whisper)
+noextract=("$_model-$_commit")
+sha256sums=('921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f'
+            SKIP)
+
+check() {
+  "$startdir/test/all"
+}
+
+package() {
+  install -Dm644 "$srcdir/$_model-$_commit" "$pkgdir/usr/share/omamobile/voice/models/$_model"
+  install -Dm644 "$srcdir/LICENSE.whisper" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.whisper"
+}
