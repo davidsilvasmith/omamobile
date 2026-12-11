@@ -6,7 +6,7 @@ Status (2026-12-05): **Read-only Stock D1 Wi-Fi (`49de08c.pcie` / `bcmdhd4390`),
 Goal, in order of value:
 
 1. **Preserve NV/calibration integrity (`ro=1`)** across `persist`, `mfg_data`, `nvdata`, `nvram`, and `devinfo` before any radio or UWB/NFC calibration read.
-2. **Wi-Fi 7 (`brcmfmac` / BCM4390 on `49de08c.pcie`)**: bring up `pcie1` (`49de08c.pcie`) independently of modem `pcie0` (`49de024.pcie`), extract firmware via `tools/extract-vendor-firmware -d kodiak` (proposed in PR `#1281`), and resolve interface-selection / regdom behavior cleanly.
+2. **Wi-Fi 7 (`brcmfmac` / BCM4390 on `49de08c.pcie`)**: bring up `pcie1` (`49de08c.pcie`) independently of modem `pcie0` (`49de024.pcie`), extract firmware via `tools/extract-vendor-firmware -d kodiak` (added in `#1281`), and resolve interface-selection / regdom behavior cleanly.
 3. **Bluetooth (`hci0` on `da24000.uart`)**: verify `hci_bcm` + GPIO power sequencing (`gpiochip4` `aoss` / `gpiochip9` `da9188-vgpio`) without mutating GPIOs unexpectedly.
 4. **NFC (`st21nfc@8` on `3a1cd000.i2c`) & UWB (`samsung,u100` on `da2a000.spi`)**: validate read-only bus probing and calibration guards (`uwb_cal` absent in Stock-D1 GPT).
 5. **GNSS roadmap**: identify Stock DT / firmware / chroot boundaries before writing GNSS kernel patches.
@@ -60,7 +60,7 @@ Path abbreviations:
 | What | Value | Evidence |
 | --- | --- | --- |
 | Rescue baseline | No GNSS character/serial device or `lhd`/`gpsd` service was active in Stock-D1 rescue captures | `D1/live sysfs`, `D1/devfs` [V] |
-| Expected Pixel pattern | On `cheetah`, Broadcom GNSS uses an SPI/UART kernel transport plus Google's extracted GNSS binaries in a restricted chroot (`omamobile-gnss` behind GeoClue), fed from `tools/extract-vendor-firmware` (`-d kodiak` proposed in PR `#1281`) | `device/cheetah/GNSS-PLAN.md`, `omamobile#1281` [I — DT node, clocks, rails, and chip ID on `kodiak` not yet captured] |
+| Expected Pixel pattern | On `cheetah`, Broadcom GNSS uses an SPI/UART kernel transport plus Google's extracted GNSS binaries in a restricted chroot (`omamobile-gnss` behind GeoClue), fed from `tools/extract-vendor-chroot` (`gnss` profile; `extract-vendor-firmware -d kodiak` was added in `#1281` for non-chroot firmware) | `device/cheetah/GNSS-PLAN.md`, `omamobile#1281` [I — DT node, clocks, rails, and chip ID on `kodiak` not yet captured] |
 
 ---
 
@@ -73,7 +73,7 @@ Path abbreviations:
 3. **Treat `uwb_cal` absence gracefully and keep all calibration partitions `ro=1`:**
    - `kodiak`'s Stock-D1 GPT lacks a standalone `uwb_cal` partition; calibration lives within the guarded `persist`/`mfg_data`/`nvdata`/`nvram` set (`5/5 ro=1`). Read calibration exclusively through read-only `debugfs`/copies (`CONTRIBUTING.md` §3.3).
 4. **Defer GNSS driver/DTS work until Stock DT node & firmware capture:**
-   - Do not guess GNSS SPI/UART bus indices or Broadcom vs Qualcomm silicon from `cheetah`; capture `/sys/firmware/devicetree/base` GNSS entries and inspect `extract-vendor-firmware -d kodiak` outputs first.
+   - Do not guess GNSS SPI/UART bus indices or Broadcom vs Qualcomm silicon from `cheetah`; capture `/sys/firmware/devicetree/base` GNSS entries and inspect extracted GNSS chroot/firmware manifests (`tools/extract-vendor-chroot` / `tools/extract-vendor-firmware -d kodiak`) first.
 
 ---
 
@@ -120,7 +120,7 @@ Ask the human before any flash, reboot, or radio bring-up step (`AGENTS.md` §1)
 
 ### Gate C2 — `3a1cd000.i2c` (`st21nfc@8`) & `da2a000.spi` (`u100@0`) read-only bus probe
 
-- **Commands:** RAM-boot Slot B with an overlay enabling `lsioe_i2c0` + `st21nfc@8` (or `aoss_pg_spi0` + `u100@0`), drivers blacklisted at boot; stream `/dev/kmsg`, `modprobe` one driver per boot under `--watchdog`, check `i2cdetect`/`spi` bind and `ro=1`.
+- **Commands:** RAM-boot Slot B with an overlay enabling `lsioe_i2c0` + `st21nfc@8` (or `aoss_pg_spi0` + `u100@0`), drivers blacklisted at boot; stream `/dev/kmsg`, `modprobe` one driver per boot under `--watchdog`, read `/sys/bus/i2c/devices/*/driver` and `/sys/bus/spi/devices/*/driver` (do not run `i2cdetect`, which issues quick-write probes on the bus shared with `cs40l27b@43`), and check `ro=1`.
 - **Expect/Pass:** `i2c_designware` (`google,i2c-mbu`) probes `3a1cd000.i2c` and `st-nci` binds `0x08` without NACK storms; `dw_spi_mmio` (`google,spi`) probes `da2a000.spi` cleanly.
 - **Stop if:** I2C/SPI controller timeout, IRQ storm, or `ro != 1`.
 - **Rollback:** Reboot without overlay (`status = "disabled"`).
@@ -128,7 +128,7 @@ Ask the human before any flash, reboot, or radio bring-up step (`AGENTS.md` §1)
 
 ### Gate C3 — `da24000.uart` Bluetooth (`hci0`) & `49de08c.pcie` Wi-Fi (`pcie1`) bring-up
 
-- **Commands:** After `pcie-google-malibu` host driver is staged on mainline (`status = "disabled"` -> overlay, module blacklisted at boot) and firmware is extracted via `tools/extract-vendor-firmware -d kodiak`, test `da24000.uart` + `hci_bcm` in one boot and `pcie1` (`49de08c.pcie`) + `brcmfmac` in a separate boot with `/dev/kmsg` streaming and `--watchdog`.
+- **Commands:** Confirm `pcie1` (`49de08c.pcie`) DMA is confined via `&amb_smmu` (`iommu-map = <0x100 &amb_smmu 0x8308 1>` in the Malibu DTS, preventing unrestricted DMA before `wifi@0,0` runs vendor firmware). After `pcie-google-malibu` host driver is staged on mainline (`status = "disabled"` -> overlay, module blacklisted at boot) and firmware is extracted via `tools/extract-vendor-firmware -d kodiak`, test `da24000.uart` + `hci_bcm` in one boot and `pcie1` (`49de08c.pcie`) + `brcmfmac` in a separate boot with `/dev/kmsg` streaming and `--watchdog`.
 - **Expect/Pass:** `hci0` registers (`BlueZ` scan succeeds) without GPIO faults; `pcie1` trains link cleanly (`49de024.pcie` untouched), `brcmfmac` loads firmware and brings up `wlan0` with valid regulatory domain and `device/driver` sysfs link.
 - **Stop if:** PCIe SError, link training failure, SMMU fault, or USB NCM disconnect.
 - **Rollback:** Reboot without overlay.

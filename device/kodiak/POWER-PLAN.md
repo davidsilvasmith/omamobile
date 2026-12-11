@@ -9,7 +9,7 @@ Path abbreviations:
 
 - `D1/` = Stock `CP4A.261105.040.D1` (`6.12.81-android16-6-gf5369e7496cb-ab16467452-4k`) RAM-rescue hardware measurements (`kodiak` Slot B, UFS `ro=1`)
 - `B1/` = Stock `CD1A.260905.001.B1` baseline (`device/kodiak/NOTES.md`)
-- `L/` = `linux-omamobile` local staging branches (`malibu-upstream-tier1-core`, `malibu-upstream-tier2-usb2`, `malibu-tier5-peripherals` — not yet published on GitHub)
+- `L/` = `linux-omamobile` draft PRs (`derekross/linux-omamobile` `#357`, `#363`, `#364`, `#372`, `#392`, `#395`, `#397`, unmerged, pending human DCO) and local/fork staging (`malibu-tier5-peripherals`, `kodiak-malibu-dts-c97`)
 
 ---
 
@@ -30,7 +30,7 @@ Path abbreviations:
 | What | Value | Source |
 | --- | --- | --- |
 | Thermal zones (`19` total) | `13/19` active and valid (hottest `DSU` `29000..30000` mC, `CME` `28000` mC; thermistors `7622..9934` mC; `0` faults); `6/19` unpowered subsystem zones (`GPU`, `TPU`, `AUR`, `ISPFE`, `ISPBE`, `AOSS`) return `-ENODATA` | `D1/live sysfs` (`/sys/class/thermal/thermal_zone*/{type,temp}`) [V] |
-| Watchdogs (`google_wdt`) | `watchdog0` (`200c4000.watchdog_cl0`) and `watchdog1` (`200c5000.watchdog_cl1`); expose `dev`, `device`, `power`, `subsystem`, `uevent` (no `identity`/`state`/`timeout`/`bootstatus`/`nowayout` sysfs attributes); mainline driver `google-malibu-wdt.c` in local staging branch | `D1/live sysfs` (`/sys/class/watchdog/watchdog*`), `B1/NOTES.md`, `L/malibu-upstream-tier1-core` [V] |
+| Watchdogs (`google_wdt`) | `watchdog0` (`200c4000.watchdog_cl0`) and `watchdog1` (`200c5000.watchdog_cl1`); expose `dev`, `device`, `power`, `subsystem`, `uevent` (no `identity`/`state`/`timeout`/`bootstatus`/`nowayout` sysfs attributes); mainline driver `google-malibu-wdt.c` in [`derekross/linux-omamobile#392`](https://github.com/derekross/linux-omamobile/pull/392) (draft) | `D1/live sysfs` (`/sys/class/watchdog/watchdog*`), `B1/NOTES.md`, `derekross/linux-omamobile#392` [V] |
 | `pstore` / `ramoops` | Present, `0` crash files in `/sys/fs/pstore/` | `D1/live pstore` (`/sys/fs/pstore/`) [V] |
 
 ### 1.3 PMICs, SPMI, USB-C, battery, and sleep state (`D1/live sysfs`, `L/`)
@@ -57,13 +57,14 @@ Path abbreviations:
 
 ---
 
-## 3. What was built (local staging branches on `linux-omamobile`, not yet published on GitHub)
+## 3. What was built (published draft PRs and local staging branches on `linux-omamobile`)
 
-| Local staging branch | Subject | Scope |
+| Branch / PR | Subject | Scope |
 | --- | --- | --- |
-| `malibu-upstream-tier1-core` (not yet published) | `clk: google: add Malibu CPM I/O resource controller`; `watchdog: google: add Malibu boot watchdog driver` | CPM power domains/clocks + `200c4000`/`200c5000` WDT driver |
-| `malibu-upstream-tier2-usb2` (not yet published) | `spmi: google: add Malibu SmartDV SPMI controller`; `usb: typec: tcpm: add Maxim MAX77779 SPMI TCPC support`; DTS wiring | `spmi@ebf1000`, `tcpci_maxim_spmi`, USB2 PHY/DWC3 |
-| `malibu-tier5-peripherals` (not yet published) | `dt-bindings: peripherals: add Malibu Tier 5 ...`; disabled SoC/board DTS nodes | Reconciled `maxim,max77779-{pmic,charger,fg}-spmi` bindings + disabled `pmic@f`, `charger@3`, `fuel-gauge@6` in `malibu-kodiak.dts` |
+| [`derekross/linux-omamobile#397`](https://github.com/derekross/linux-omamobile/pull/397) (`kodiak-malibu-cpm`, draft) | `clk: google: add Malibu CPM I/O clock, reset, genpd, regulator, and IRQ controller` | CPM power domains, clocks, and 64-line IRQ controller (`s2idle` wakeup) |
+| [`derekross/linux-omamobile#392`](https://github.com/derekross/linux-omamobile/pull/392) (`kodiak-malibu-wdt-s2idle`, draft) | `watchdog: google-malibu-wdt: add Malibu boot watchdog driver with 105 s s2idle reload` | `200c4000` / `200c5000` WDT driver and `105 s` `s2idle` reload |
+| [`derekross/linux-omamobile#357`](https://github.com/derekross/linux-omamobile/pull/357), [`#363`](https://github.com/derekross/linux-omamobile/pull/363), [`#364`](https://github.com/derekross/linux-omamobile/pull/364), [`#372`](https://github.com/derekross/linux-omamobile/pull/372), [`#395`](https://github.com/derekross/linux-omamobile/pull/395) (drafts) | MAX77779 SPMI, DA9188 RTC, reboot-mode, CPM thermal, and DWC3 PM | `max77779*` SPMI drivers, `da9188-rtc`, `max77779sp-reboot-mode`, `malibu-cpm-thermal`, `dwc3-google-malibu` PM |
+| `malibu-tier5-peripherals` / `kodiak-malibu-dts-c97` (local/fork staging) | `dt-bindings: peripherals: add Malibu Tier 5 ...`; disabled SoC/board DTS nodes | Reconciled `maxim,max77779-{pmic,charger,fg}-spmi` bindings + disabled `pmic@f`, `charger@3`, `fuel-gauge@6` in `malibu-kodiak.dts` |
 
 ---
 
@@ -106,15 +107,15 @@ Ask the human before any flash, reboot, or suspend run (`AGENTS.md` §1). Hardwa
 
 ### Gate P3 — `tcpci_maxim_spmi` & `max77779` charger under USB dead-man switch
 
-- **Commands:** Arm a detached 90 s undo (`systemd-run --unit=usbc-deadman --on-active=90 ...`) and enable `charger@3` + `tcpc@4` behind a bring-up overlay; test USB cable replug and confirm over a fresh SSH session before stopping the timer.
-- **Expect/Pass:** `/sys/class/typec/port0` reports sink/device role cleanly; charging current and USB gadget NCM survive cable replug.
-- **Stop if:** Fresh SSH login fails (let dead-man timer revert and/or watchdog reset).
-- **Rollback:** Dead-man undo / reboot without overlay.
+- **Commands:** Follow the shared two-stage ladder in [`USB-C-PLAN.md`](USB-C-PLAN.md) (Gates U3 and U4): enable `charger@3` at a 500 mA USB2 limit first (Gate U3), then wrap `tcpc@4` (`max77759tcpc-spmi@4`) under `tools/usbc-deadman --confirm 90` with the hardware watchdog armed (Gate U4), test USB cable replug, and confirm over a fresh SSH session (`tools/phone-ssh --fresh`) before stopping the dead-man timer.
+- **Expect/Pass:** `/sys/class/typec/port0` reports sink/device role cleanly; charging current (500 mA initial limit) and USB gadget NCM survive cable replug.
+- **Stop if:** Fresh SSH login fails (let `tools/usbc-deadman` revert and/or watchdog reset).
+- **Rollback:** Automatic `tools/usbc-deadman` undo / reboot without overlay.
 - **Risk:** Medium-high (can sever USB SSH link).
 
 ### Gate P4 — Enforce `[s2idle]` & measure cable-out idle/suspend drain
 
-- **Commands:** Confirm `/sys/power/mem_sleep` selects `[s2idle]` (refuse if `[deep]`), verify CPM MBFS domains and `da9188-rtc` wakealarm, keep modem sleep isolated, run a timed `rtcwake -m freeze -s 15`, then run a cable-out fuel-gauge discharge check (`tools/power-ab`).
+- **Commands:** Confirm `/sys/power/mem_sleep` selects `[s2idle]` (refuse if `[deep]`), verify CPM MBFS domains and `da9188-rtc` wakealarm, keep modem sleep isolated, run a timed sleep through `logind` (`rtcwake -m no -s 15` followed by `systemctl suspend`, never `rtcwake -m freeze` so systemd/Omamobile sleep hooks stay active), then run a cable-out fuel-gauge discharge check (`tools/power-ab --suspend systemd`).
 - **Expect/Pass:** Clean `s2idle` entry and RTC wake, zero kernel/UFS errors, measured `mW`/`mA` drain recorded from `max77779fg`.
 - **Stop if:** `mem_sleep` reads `[deep]`, phone fails to wake on RTC/Power key after 30 s, or `pstore` logs a panic.
 - **Rollback:** Force restart (hold Power ~30 s) -> fastboot -> Slot B without sleep trigger.
