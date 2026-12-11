@@ -141,3 +141,12 @@ Ask the human before any flash, reboot, or suspend run (`AGENTS.md` §1). Hardwa
 1. Which exact driver patches align mainline `max77779_battery` / `max77779_charger` / `max77779` MFD (`maxim,max77779-{pmic,charger,fg}`) with the SPMI `maxim,max77779-{pmic,charger,fg}-spmi` bindings on `spmi@ebf1000`?
 2. Which bootloader/kernel parameter or CPM configuration switches `/sys/power/mem_sleep` from `s2idle [deep]` to `[s2idle]` and exposes all 8 MBFS domains on mainline?
 3. What are the measured active, idle, and `s2idle` battery drain baselines on Kodiak once `max77779fg` is bound?
+
+## Mainline 7.3 hardware findings (2026-12-10)
+
+Evidence labels: `[V]` = measured on the phone, `[C]` = compiled or tested offline only, `[U]` = unknown or not yet measured. `M/` = mainline `7.3.0-rc6-omamobile-kodiak-slotb` (a `linux-omamobile` build) booted on Slot B only, RAM-backed rootfs, all UFS LUNs kept `ro=1`; Slot A, `userdata` and the calibration partitions were never written. Kernel patches behind these findings are in unmerged draft PRs on `derekross/linux-omamobile` (`#357`, `#363`, `#364`, `#372`, `#392`, `#397`, author sign-off pending).
+
+- `[V]` **PMIC and battery (M/):** `spmi-google-malibu` and `max77779` (`#357`) expose `max77779-battery`, `max77779-charger` and `tcpm-source-psy` power supplies on mainline. A 45 s trace on USB 5 V read `capacity=87%`, `status=Full`, `voltage_now` about `4.334 V`, `current_now` between `-12.5` and `+14 mA`, battery `~27 C`, with `16` valid of `20` thermal zones (`4` unpowered subsystem zones return `-ENODATA`, `#372`). Because USB was connected, that is not a drain measurement; unplugged multi-hour battery drain is `[U]`.
+- `[V]` **RTC:** `da9188-rtc` (`#363`) is `rtc0`, reached through the CPM mailbox (`#397`); `wakealarm` works for `s2idle` wake (see [`SUSPEND-PLAN.md`](SUSPEND-PLAN.md)).
+- `[V]` **Watchdog:** `google-malibu-wdt` (`200c5000.watchdog`, `#392`) is `nowayout` with a `105 s` suspend reload (details in [`SUSPEND-PLAN.md`](SUSPEND-PLAN.md)); `max77779sp-reboot-mode` (`#364`) exposes `rsbm_raw` for bootloader recovery. `CONFIG_WATCHDOG_SYSFS` is off in the tested kernel, so the timeout files do not appear in sysfs.
+- `[U]` `cpufreq` and `devfreq` are absent on mainline (`0` policies, versus `3` policies and `15` devfreq clamps on stock), so the CPUs run at the boot frequency; battery life depends on that.

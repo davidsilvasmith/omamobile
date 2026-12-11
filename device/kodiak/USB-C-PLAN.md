@@ -146,3 +146,12 @@ Ask the human before any flash, reboot, charger write, or TCPC test (`AGENTS.md`
 1. Does `max77779_battery_spmi` require `kodiak`-specific `batt-id-kohm` / `fg-aafv` DT properties to avoid resetting the bootloader's fuel-gauge capacity estimate (`RepCap`)?
 2. Does `max77759tcpc-spmi@4` on `malibu` need an explicit `USBSW_CTRL` (`0x93`) connect write in `tcpci_maxim_spmi.c` on attach (as `cheetah`'s `MAX77759` did) to survive USB unplug/replug?
 3. Which pins/rails control USB-C DP Alt-Mode SBU orientation and external OTG VBUS boost on `kodiak` once `pd-disable` is lifted?
+
+## Mainline 7.3 hardware findings (2026-12-10)
+
+Evidence labels: `[V]` = measured on the phone, `[C]` = compiled or tested offline only, `[U]` = unknown or not yet measured. `M/` = mainline `7.3.0-rc6-omamobile-kodiak-slotb` (a `linux-omamobile` build) booted on Slot B only, RAM-backed rootfs, all UFS LUNs kept `ro=1`; Slot A, `userdata` and the calibration partitions were never written. Kernel patches behind these findings are in unmerged draft PRs on `derekross/linux-omamobile` (author sign-off pending).
+
+- `[V]` **USB2 gadget across `s2idle` (M/):** `dwc3-google-malibu` (`a200028.usb`) with `phy-ti-tusb2e11` preserves the USB2 NCM gadget (`172.16.42.1`) across `79+` `s2idle` cycles, cleanly exiting the repeater PHY on suspend and re-enumerating after wake without UDC hangs.
+- `[V]` **SPMI PMIC/battery and reboot-mode:** `spmi-google-malibu` + `max77779` expose `max77779-battery`, `max77779-charger`, and `tcpm-source-psy` (see [`POWER-PLAN.md`](POWER-PLAN.md)), and `max77779sp-reboot-mode` (`0-01`) exposes `rsbm_raw` for bootloader recovery.
+- `[C]` **Draft PRs:** `derekross/linux-omamobile#395` (`dwc3-google-malibu` + system sleep PM), `#357` (`max77779` SPMI), `#358` (`tusb2e11` DT match), `#364` (`max77779sp-reboot-mode`), and `#396` (`lsioe_pinctrl` PM); unmerged, human DCO pending.
+- `[U]` `tcpci_maxim_spmi` (`max77759tcpc-spmi@4`) role switching, USB-C unplug/replug under TCPM, USB PD, and DP Alt-Mode remain `[U]` on `M/`.
