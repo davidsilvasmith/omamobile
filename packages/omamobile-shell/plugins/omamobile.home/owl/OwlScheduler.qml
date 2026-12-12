@@ -20,6 +20,8 @@ Item {
   readonly property bool framesWanted: Object.keys(scheduler.animating).length > 0
   // The frame clock is running (tests and the status read it).
   readonly property bool framing: frames.running
+  // The per-second tick is armed (tests and the status read it).
+  readonly property bool ticking: seconds.running
   // Milliseconds to the next tick (tests read it).
   readonly property int tickInterval: seconds.interval
   // `time` for animations: seconds since the shell started (small numbers
@@ -69,14 +71,23 @@ Item {
       try { list[i].tick(now, scheduler.paused) } catch (e) { console.warn("owl: tick: " + e) }
     }
   }
+  // With no widget registered (a home screen without OWL widgets, the default
+  // one) there is nothing to tick, so the clock sleeps instead of waking the
+  // shell every second (every 10 s while paused) for no one.
   function armTick() {
+    if (scheduler.clients.length === 0) {
+      seconds.stop()
+      return
+    }
     seconds.interval = Phone.tickDelay(Date.now(), scheduler.paused)
     seconds.restart()
   }
+  onClientsChanged: scheduler.armTick()
 
   Timer {
     id: seconds
-    running: true
+    // Started by armTick() when the first widget registers.
+    running: false
     // Restarted on the next boundary each time.
     interval: Phone.tickDelay(Date.now(), scheduler.paused)
     onTriggered: {
