@@ -38,6 +38,9 @@ Item {
   OwlScheduler { id: scheduler }
   // A scheduler nobody registered with: the default home screen has no OWL widget.
   OwlScheduler { id: bare }
+  property bool softwareRender: false
+  property bool panelOff: false
+  OwlScheduler { id: gated; paused: false; stopped: top.softwareRender && top.panelOff }
 
   OwlWidget {
     id: owl
@@ -206,6 +209,43 @@ Item {
       bare.paused = false
       bare.remove(guest)
       compare(bare.ticking, false, "the last widget leaving disarms the tick")
+    }
+
+    function test_9_stopped_disarms_tick_and_frames() {
+      top.shown = true
+      scheduler.setAnimating(owl, true)
+      tryVerify(function() { return scheduler.framing && scheduler.ticking }, 1500)
+      scheduler.stopped = true
+      compare(scheduler.ticking, false)
+      compare(scheduler.framing, false)
+      scheduler.stopped = false
+      tryVerify(function() { return scheduler.framing && scheduler.ticking }, 1500)
+      scheduler.setAnimating(owl, false)
+    }
+
+    function test_10_panel_off_stops_only_under_software_backend() {
+      const guest = { key: "gated", active: true, tick: function() {}, frame: function() {}, cost: function() { return 0 } }
+      gated.add(guest)
+      tryVerify(function() { return gated.ticking }, 1500)
+
+      // Default/GPU backend: panelOff leaves OWL clock running.
+      top.softwareRender = false
+      top.panelOff = true
+      compare(gated.stopped, false)
+      compare(gated.ticking, true, "default/GPU keeps OWL tick running while panel is off")
+
+      // Software backend: panelOff stops OWL clock.
+      top.softwareRender = true
+      compare(gated.stopped, true)
+      compare(gated.ticking, false, "software backend stops OWL tick while panel is off")
+
+      top.panelOff = false
+      compare(gated.stopped, false)
+      tryVerify(function() { return gated.ticking }, 1500)
+
+      gated.remove(guest)
+      top.softwareRender = false
+      top.panelOff = false
     }
   }
 }
