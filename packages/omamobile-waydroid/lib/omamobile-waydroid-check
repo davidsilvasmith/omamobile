@@ -25,15 +25,16 @@ has_non_loopback_nameserver() {
   ' "$f"
 }
 
-has_resolvectl_dns() {
+resolvectl_dns_state() {
   local bin=$1 out
-  command -v "$bin" >/dev/null 2>&1 || [[ -x $bin ]] || return 1
-  out=$("$bin" dns 2>/dev/null) || return 1
-  awk -F: '
-    NF >= 2 {
-      n = split($2, toks, /[[:space:]]+/)
-      for (i = 1; i <= n; i++) {
-        ns = toks[i]
+  command -v "$bin" >/dev/null 2>&1 || [[ -x $bin ]] || return 2
+  out=$("$bin" dns 2>/dev/null) || return 2
+  awk '
+    /:/ {
+      sub(/^[^:]*:/, "")
+      for (i = 1; i <= NF; i++) {
+        ns = $i
+        sub(/#.*/, "", ns)
         if (ns != "" && ns != "127.0.0.53" && ns != "127.0.0.1" && ns != "::1" && ns != "localhost") {
           found=1
         }
@@ -60,7 +61,7 @@ wait_resolver() {
     [[ -n $nm_online_bin ]] || nm_online_bin=nm-online
   fi
   local wait_raw=${RESOLV_WAIT_SECONDS:-15}
-  local wait_seconds deadline
+  local wait_seconds deadline resolv_rc
   if ! [[ $wait_raw =~ ^[0-9]+$ ]]; then
     echo "FAIL  RESOLV_WAIT_SECONDS must be a non-negative integer" >&2
     return 2
@@ -76,16 +77,23 @@ wait_resolver() {
       echo "ok    resolver has a nameserver: $resolv_conf"
       return 0
     fi
-    if [[ -n $upstream_resolv_conf ]] && has_non_loopback_nameserver "$upstream_resolv_conf"; then
+    resolv_rc=2
+    if [[ -n $resolvectl_bin ]]; then
+      if resolvectl_dns_state "$resolvectl_bin"; then
+        resolv_rc=0
+      else
+        resolv_rc=$?
+      fi
+    fi
+    if (( resolv_rc == 0 )); then
+      echo "ok    resolvectl reports an upstream nameserver"
+      return 0
+    elif (( resolv_rc == 2 )) && [[ -n $upstream_resolv_conf ]] && has_non_loopback_nameserver "$upstream_resolv_conf"; then
       echo "ok    resolved has an upstream nameserver: $upstream_resolv_conf"
       return 0
     fi
-    if [[ -n $resolvectl_bin ]] && has_resolvectl_dns "$resolvectl_bin"; then
-      echo "ok    resolvectl reports an upstream nameserver"
-      return 0
-    fi
     if [[ -n $nm_online_bin ]] && { command -v "$nm_online_bin" >/dev/null 2>&1 || [[ -x $nm_online_bin ]]; }; then
-      if "$nm_online_bin" -s -q -t 0 >/dev/null 2>&1; then
+      if "$nm_online_bin" -q -t 0 >/dev/null 2>&1; then
         echo "ok    NetworkManager reports online"
         return 0
       fi

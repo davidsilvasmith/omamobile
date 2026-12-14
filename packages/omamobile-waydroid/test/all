@@ -285,20 +285,51 @@ RESOLV_CONF=$t/stub-resolv.conf UPSTREAM_RESOLV_CONF=$t/empty-resolv.conf RESOLV
   || fail "--wait-resolver did not accept resolvectl upstream"
 grep -q '^ok    resolvectl reports an upstream nameserver' "$t/res.log" \
   || fail "--wait-resolver did not log resolvectl ok: $(cat "$t/res.log")"
+cat > "$t/fake-resolvectl-empty" <<'EOF'
+#!/bin/sh
+echo "Global:"
+echo "Link 2 (wlan0):"
+EOF
+cat > "$t/fake-resolvectl-fail" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+printf 'nameserver 1.1.1.1#cloudflare-dns.com\nnameserver 9.9.9.9#dns.quad9.net\n' > "$t/fallback-resolv.conf"
 cat > "$t/fake-nm-online-ok" <<'EOF'
 #!/bin/sh
+printf '%s\n' "$*" > "${NM_ONLINE_ARGS_LOG:?}"
+for a in "$@"; do
+  if [ "$a" = "-s" ]; then
+    exit 99
+  fi
+done
 exit 0
 EOF
 cat > "$t/fake-nm-online-off" <<'EOF'
 #!/bin/sh
 exit 1
 EOF
-chmod +x "$t/fake-nm-online-ok" "$t/fake-nm-online-off"
-RESOLV_CONF=$t/stub-resolv.conf UPSTREAM_RESOLV_CONF=$t/empty-resolv.conf NM_ONLINE_BIN=$t/fake-nm-online-ok RESOLV_WAIT_SECONDS=0 \
+chmod +x "$t/fake-resolvectl-empty" "$t/fake-resolvectl-fail" "$t/fake-nm-online-ok" "$t/fake-nm-online-off"
+# Compiled-in FallbackDNS in /run/systemd/resolve/resolv.conf must NOT trigger early ok when resolvectl dns is empty
+RESOLV_CONF=$t/stub-resolv.conf UPSTREAM_RESOLV_CONF=$t/fallback-resolv.conf RESOLVECTL_BIN=$t/fake-resolvectl-empty NM_ONLINE_BIN=$t/fake-nm-online-off RESOLV_WAIT_SECONDS=0 \
+  lib/omamobile-waydroid-check --wait-resolver >"$t/res.log" 2>&1 \
+  || fail "--wait-resolver failed on FallbackDNS-only empty resolvectl state"
+grep -q 'WARN  no upstream nameserver after 0s' "$t/res.log" \
+  || fail "--wait-resolver treated FallbackDNS as configured DNS when resolvectl dns is empty: $(cat "$t/res.log")"
+# If resolvectl fails (e.g. systemd-resolved down), UPSTREAM_RESOLV_CONF fallback still works
+RESOLV_CONF=$t/stub-resolv.conf UPSTREAM_RESOLV_CONF=$t/good-resolv.conf RESOLVECTL_BIN=$t/fake-resolvectl-fail RESOLV_WAIT_SECONDS=0 \
+  lib/omamobile-waydroid-check --wait-resolver >"$t/res.log" \
+  || fail "--wait-resolver failed when resolvectl failed with valid upstream resolv.conf"
+grep -q '^ok    resolved has an upstream nameserver:' "$t/res.log" \
+  || fail "--wait-resolver did not fall back to UPSTREAM_RESOLV_CONF on resolvectl failure: $(cat "$t/res.log")"
+NM_ONLINE_ARGS_LOG=$t/nm-online.args \
+  RESOLV_CONF=$t/stub-resolv.conf UPSTREAM_RESOLV_CONF=$t/empty-resolv.conf NM_ONLINE_BIN=$t/fake-nm-online-ok RESOLV_WAIT_SECONDS=0 \
   lib/omamobile-waydroid-check --wait-resolver >"$t/res.log" \
   || fail "--wait-resolver did not accept nm-online fallback"
 grep -q '^ok    NetworkManager reports online' "$t/res.log" \
   || fail "--wait-resolver did not log nm-online ok: $(cat "$t/res.log")"
+[[ "$(cat "$t/nm-online.args")" == "-q -t 0" ]] \
+  || fail "nm-online invoked with unexpected args (expected '-q -t 0' without -s): $(cat "$t/nm-online.args")"
 RESOLV_CONF=$t/stub-resolv.conf UPSTREAM_RESOLV_CONF=$t/empty-resolv.conf NM_ONLINE_BIN=$t/fake-nm-online-off RESOLV_WAIT_SECONDS=0 \
   lib/omamobile-waydroid-check --wait-resolver >"$t/res.log" 2>&1 \
   || fail "--wait-resolver did not exit 0 when offline with nm-online=1"
