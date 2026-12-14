@@ -46,6 +46,24 @@ RUN = os.environ.get('OMAMOBILE_SIT_RUN', '/run/omamobile-sit')
 CONFIG = os.environ.get('OMAMOBILE_SIT_CONFIG', '/etc/omamobile/modem-sit.conf')
 HELPER = os.environ.get('OMAMOBILE_SIT_CONFIG_HELPER', '/usr/lib/omamobile-sit/omamobile-sit-config')
 SWITCH = os.environ.get('OMAMOBILE_MODEM_SWITCH', '/usr/lib/omamobile-vendor/omamobile-modem-switch')
+MM_BIN = os.environ.get('OMAMOBILE_MM_BIN', '/usr/bin/ModemManager')
+
+# MMModemAccessTechnology bits, best first (aligned with omamobile-cell-watch)
+TECH = [
+    (1 << 15, '5G'),
+    ((1 << 14) | (1 << 16) | (1 << 17), 'LTE'),
+    (1 << 9, 'H+'),
+    ((1 << 6) | (1 << 7) | (1 << 8), 'H'),
+    (1 << 5, '3G'),
+    (1 << 4, 'E'),
+    (1 << 3, 'G'),
+    ((1 << 1) | (1 << 2), '2G'),
+]
+ROAMING_REG_STATES = {5, 7, 10}
+FAILED_SIM_ABSENT = 2
+FAILED_SIM_ERROR = 3
+UNLOCK_PUK = 3
+UNLOCK_NET_LOCKED = {4, 5, 6, 7, 8, 9, 10, 11, 12}
 
 
 def settings(path=CONFIG):
@@ -137,6 +155,120 @@ def installed():
     return os.path.exists(HELPER) or shutil.which('omamobile-sitd') is not None
 
 
+def mm_installed(mm_running=False):
+    if os.environ.get('OMAMOBILE_MM') == 'none':
+        return False
+    return bool(mm_running or os.path.exists(MM_BIN) or shutil.which('ModemManager') is not None)
+
+
+def tech_label(bits):
+    for mask, label in TECH:
+        if int(bits) & mask:
+            return label
+    return ''
+
+
+def describe_mm(mm, mm_running=True, nm_wwan=None):
+    """Build the mobile-network page status JSON directly from ModemManager1
+    properties when omamobile-sitd is absent (e.g. Kodiak mtk_t7xx)."""
+    if mm is None:
+        return dict(
+            installed=True,
+            running=bool(mm_running),
+            stage='',
+            carrier='',
+            registration='unknown' if mm_running else '',
+            tech='',
+            signal=-1,
+            sim=dict(state='unknown' if mm_running else '', pin_lock='unknown'),
+            data=dict(enabled=False, up=False, available=True),
+            roaming=dict(now=False, allowed=True),
+            apn=dict(in_use='', source='', configured='auto',
+                     attach_in_use='', attach_source='', attach_configured='auto'),
+            voice=False,
+            sms=False,
+            modem=None,
+        )
+
+    raw_state = int(mm.get('State', 0))
+    failed_reason = int(mm.get('StateFailedReason', 0))
+    reg_state = int(mm.get('RegistrationState', 0))
+    unlock_req = int(mm.get('UnlockRequired', 0))
+    locks = int(mm.get('EnabledFacilityLocks', 0))
+
+    if raw_state in (8, 9, 10, 11):
+        registration = 'roaming' if reg_state in ROAMING_REG_STATES else 'home'
+    elif reg_state == 3:
+        registration = 'denied'
+    elif raw_state in (5, 6, 7) or (raw_state == -1 and failed_reason in (FAILED_SIM_ABSENT, FAILED_SIM_ERROR)):
+        registration = 'searching'
+    elif raw_state in (-1, 2, 3, 4):
+        registration = 'not-registered'
+    else:
+        registration = 'unknown'
+
+    if raw_state == -1 and failed_reason == FAILED_SIM_ABSENT:
+        sim_state = 'absent'
+    elif raw_state == -1 and failed_reason == FAILED_SIM_ERROR:
+        sim_state = 'error'
+    elif raw_state == 2:
+        if unlock_req == UNLOCK_PUK:
+            sim_state = 'puk'
+        elif unlock_req in UNLOCK_NET_LOCKED:
+            sim_state = 'network-locked'
+        else:
+            sim_state = 'pin'
+    elif mm.get('SimPresent') is False:
+        sim_state = 'absent'
+    elif raw_state >= 3 or mm.get('SimPresent'):
+        sim_state = 'ready'
+    else:
+        sim_state = 'unknown'
+
+    if (raw_state == 2 and unlock_req != UNLOCK_PUK) or (locks & 0x2):
+        pin_lock = 'on'
+    elif 'EnabledFacilityLocks' in mm or raw_state >= 6:
+        pin_lock = 'off'
+    else:
+        pin_lock = 'unknown'
+
+    registered = registration in ('home', 'roaming')
+    signal = -1
+    quality = mm.get('SignalQuality') or (0, False)
+    try:
+        if bool(quality[1]):
+            signal = max(0, min(100, int(quality[0])))
+    except (TypeError, ValueError, IndexError):
+        pass
+
+    bearer_up = bool(mm.get('BearerConnected') or raw_state == 11)
+    bearer_apn = str(mm.get('BearerApn') or '')
+    data_enabled = bearer_up if nm_wwan is None else bool(nm_wwan)
+    return dict(
+        installed=True,
+        running=True,
+        stage='running' if raw_state in (-1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11) else 'starting',
+        carrier=str(mm.get('OperatorName') or '') if registered else '',
+        registration=registration,
+        tech=tech_label(mm.get('AccessTechnologies', 0)) if registered else '',
+        signal=signal,
+        sim=dict(state=sim_state, pin_lock=pin_lock),
+        data=dict(enabled=data_enabled, up=bearer_up, available=True),
+        roaming=dict(now=registration == 'roaming', allowed=True),
+        apn=dict(
+            in_use=bearer_apn,
+            source='carrier-database' if bearer_apn else '',
+            configured='auto',
+            attach_in_use=bearer_apn,
+            attach_source='same' if bearer_apn else '',
+            attach_configured='auto',
+        ),
+        voice=registered,
+        sms=registered,
+        modem=None,
+    )
+
+
 def data_active():
     try:
         return subprocess.run(['systemctl', 'is-active', '--quiet', 'omamobile-sit-data.service'],
@@ -145,27 +277,65 @@ def data_active():
         return False
 
 
-def modemmanager():
-    """The first modem's Modem properties over D-Bus, or None (no python-dbus,
-    no ModemManager, no modem). OMAMOBILE_MM=none skips it (tests)."""
-    if os.environ.get('OMAMOBILE_MM') == 'none':
-        return None
+def modemmanager_status():
+    """Return (mm_running, props) from org.freedesktop.ModemManager1 over D-Bus.
+    OMAMOBILE_MM=none skips it (tests); OMAMOBILE_MM=session uses SessionBus."""
+    mm_mode = os.environ.get('OMAMOBILE_MM', '')
+    if mm_mode == 'none':
+        return False, None
     try:
         import dbus
-        bus = dbus.SystemBus()
+        bus = dbus.SessionBus() if mm_mode == 'session' else dbus.SystemBus()
         name = 'org.freedesktop.ModemManager1'
         if not bus.name_has_owner(name):
-            return None
+            return False, None
         objects = bus.get_object(name, '/org/freedesktop/ModemManager1', introspect=False).GetManagedObjects(
             dbus_interface='org.freedesktop.DBus.ObjectManager', timeout=5)
         for path in sorted(objects):
             ifaces = objects[path]
             if name + '.Modem' in ifaces:
                 props = dict(ifaces[name + '.Modem'])
-                props['OperatorName'] = str(dict(ifaces.get(name + '.Modem.Modem3gpp', {})).get('OperatorName', ''))
-                return props
+                gpp = dict(ifaces.get(name + '.Modem.Modem3gpp', {}))
+                props['OperatorName'] = str(gpp.get('OperatorName', ''))
+                if 'RegistrationState' in gpp:
+                    props['RegistrationState'] = int(gpp['RegistrationState'])
+                if 'EnabledFacilityLocks' in gpp:
+                    props['EnabledFacilityLocks'] = int(gpp['EnabledFacilityLocks'])
+                sim_path = str(props.get('Sim', '/'))
+                if sim_path != '/' and sim_path in objects:
+                    sim_if = dict(objects[sim_path].get(name + '.Sim', {}))
+                    props['SimPresent'] = bool(sim_if.get('Active', True))
+                for bpath in props.get('Bearers') or ():
+                    b_if = dict((objects.get(str(bpath)) or {}).get(name + '.Bearer', {}))
+                    if bool(b_if.get('Connected')):
+                        props['BearerConnected'] = True
+                        bprops = dict(b_if.get('Properties') or {})
+                        props['BearerApn'] = str(bprops.get('apn', ''))
+                        break
+                return True, props
+        return True, None
     except Exception:  # noqa: BLE001  any D-Bus trouble: no signal shown
+        return False, None
+    return False, None
+
+
+def modemmanager():
+    """The first modem's Modem properties over D-Bus, or None."""
+    return modemmanager_status()[1]
+
+
+def nm_wwan_enabled():
+    """Read NetworkManager WWAN radio state if nmcli is available, else None."""
+    if not shutil.which('nmcli'):
         return None
+    try:
+        out = subprocess.run(['nmcli', 'radio', 'wwan'], capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            val = out.stdout.strip().lower()
+            if val in ('enabled', 'disabled'):
+                return val == 'enabled'
+    except (OSError, subprocess.SubprocessError):
+        pass
     return None
 
 
@@ -177,13 +347,22 @@ def configure(key, value):
 
 def main(argv):
     if argv == ['status']:
-        state = public_state()
-        print(json.dumps(describe(installed(), state, settings(), data_active(),
-                                  modemmanager() if state is not None else None, switch_status())))
+        if installed():
+            state = public_state()
+            print(json.dumps(describe(True, state, settings(), data_active(),
+                                      modemmanager() if state is not None else None, switch_status())))
+            return 0
+        mm_running, mm_props = modemmanager_status()
+        if mm_installed(mm_running):
+            print(json.dumps(describe_mm(mm_props, mm_running=mm_running, nm_wwan=nm_wwan_enabled())))
+            return 0
+        print(json.dumps(describe(False, None, settings(), False, None, switch_status())))
         return 0
     if len(argv) == 2 and argv[0] == 'modem' and argv[1] in ('on', 'off'):
         return switch(argv[1] == 'on')
     if len(argv) == 2 and argv[0] == 'data' and argv[1] in ('on', 'off'):
+        if not installed() and mm_installed() and shutil.which('nmcli'):
+            return subprocess.run(['nmcli', 'radio', 'wwan', argv[1]]).returncode
         return subprocess.run(['omamobile-sit', 'data', argv[1]]).returncode
     if len(argv) == 2 and argv[0] == 'roaming' and argv[1] in ('on', 'off'):
         return configure('roaming', argv[1])

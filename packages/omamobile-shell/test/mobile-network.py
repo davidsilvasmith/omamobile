@@ -141,5 +141,148 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.run_tool('modem', 'restart').returncode, 2)
 
 
+class DescribeModemManager(unittest.TestCase):
+    def test_mm_not_running_still_installed(self):
+        v = mn.describe_mm(None, mm_running=False)
+        self.assertTrue(v['installed'])
+        self.assertFalse(v['running'])
+        self.assertIsNone(v['modem'])
+
+    def test_mm_registered_connected_and_roaming(self):
+        v = mn.describe_mm(
+            dict(State=11, AccessTechnologies=1 << 14, SignalQuality=(72, True),
+                 OperatorName='ExampleTel', RegistrationState=1,
+                 EnabledFacilityLocks=0, SimPresent=True,
+                 BearerConnected=True, BearerApn='internet.example'),
+            mm_running=True,
+            nm_wwan=True,
+        )
+        self.assertEqual((v['installed'], v['running'], v['carrier'], v['registration'], v['tech'], v['signal']),
+                         (True, True, 'ExampleTel', 'home', 'LTE', 72))
+        self.assertEqual(v['sim'], dict(state='ready', pin_lock='off'))
+        self.assertEqual(v['data'], dict(enabled=True, up=True, available=True))
+        self.assertEqual(v['apn']['in_use'], 'internet.example')
+        self.assertEqual((v['voice'], v['sms'], v['modem']), (True, True, None))
+
+        r = mn.describe_mm(
+            dict(State=8, AccessTechnologies=1 << 15, SignalQuality=(55, False),
+                 OperatorName='RoamTel', RegistrationState=5, SimPresent=True),
+            mm_running=True,
+        )
+        self.assertEqual((r['registration'], r['tech'], r['signal'], r['roaming']['now']),
+                         ('roaming', '5G', -1, True))
+
+    def test_mm_sim_absent_and_pin_locked(self):
+        absent = mn.describe_mm(dict(State=-1, StateFailedReason=2), mm_running=True)
+        self.assertEqual((absent['registration'], absent['sim']['state'], absent['carrier']),
+                         ('searching', 'absent', ''))
+        pin = mn.describe_mm(dict(State=2, UnlockRequired=2), mm_running=True)
+        self.assertEqual((pin['registration'], pin['sim']), ('not-registered', dict(state='pin', pin_lock='on')))
+        puk = mn.describe_mm(dict(State=2, UnlockRequired=3), mm_running=True)
+        self.assertEqual(puk['sim']['state'], 'puk')
+
+
+class CliModemManager(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        d = Path(self.dir.name)
+        (d / 'bin').mkdir()
+        self.log = d / 'log'
+        self.mm_bin = d / 'ModemManager'
+        self.mm_bin.write_text('#!/bin/sh\n')
+        self.mm_bin.chmod(0o755)
+        nmcli = d / 'bin' / 'nmcli'
+        nmcli.write_text(f'#!/bin/sh\necho "nmcli $*" >> "{self.log}"\n[ "$1" = radio ] && [ "$2" = wwan ] && [ -z "$3" ] && echo enabled\nexit 0\n')
+        nmcli.chmod(0o755)
+        self.env = dict(
+            os.environ,
+            OMAMOBILE_SIT_RUN=str(d / 'run'),
+            OMAMOBILE_SIT_CONFIG=str(d / 'missing.conf'),
+            OMAMOBILE_SIT_CONFIG_HELPER=str(d / 'missing-helper'),
+            OMAMOBILE_MODEM_SWITCH=str(d / 'missing-switch'),
+            OMAMOBILE_MM_BIN=str(self.mm_bin),
+            OMAMOBILE_MM='session',
+            PATH=f"{d / 'bin'}:/usr/bin:/bin",
+        )
+        self.d = d
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_mm_data_toggle_and_dbus_status(self):
+        p = subprocess.run([sys.executable, str(TOOL), 'data', 'on'],
+                           env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('nmcli radio wwan on', self.log.read_text())
+
+        fake = r'''
+import dbus, dbus.service, dbus.mainloop.glib
+from gi.repository import GLib
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+MM = "org.freedesktop.ModemManager1"
+OM = "org.freedesktop.DBus.ObjectManager"
+class FakeMM(dbus.service.Object):
+    @dbus.service.method(OM, out_signature="a{oa{sa{sv}}}")
+    def GetManagedObjects(self):
+        return {
+            dbus.ObjectPath("/org/freedesktop/ModemManager1/Modem/0"): {
+                MM + ".Modem": dbus.Dictionary({
+                    "State": dbus.Int32(11),
+                    "StateFailedReason": dbus.UInt32(0),
+                    "AccessTechnologies": dbus.UInt32(1 << 14),
+                    "SignalQuality": dbus.Struct((dbus.UInt32(68), True), signature="ub"),
+                    "UnlockRequired": dbus.UInt32(1),
+                    "Sim": dbus.ObjectPath("/org/freedesktop/ModemManager1/SIM/0"),
+                    "Bearers": dbus.Array([dbus.ObjectPath("/org/freedesktop/ModemManager1/Bearer/0")], signature="o"),
+                }, signature="sv"),
+                MM + ".Modem.Modem3gpp": dbus.Dictionary({
+                    "OperatorName": dbus.String("KodiakTel"),
+                    "RegistrationState": dbus.UInt32(1),
+                    "EnabledFacilityLocks": dbus.UInt32(0),
+                }, signature="sv"),
+            },
+            dbus.ObjectPath("/org/freedesktop/ModemManager1/SIM/0"): {
+                MM + ".Sim": dbus.Dictionary({"Active": dbus.Boolean(True)}, signature="sv"),
+            },
+            dbus.ObjectPath("/org/freedesktop/ModemManager1/Bearer/0"): {
+                MM + ".Bearer": dbus.Dictionary({
+                    "Connected": dbus.Boolean(True),
+                    "Properties": dbus.Dictionary({"apn": dbus.String("internet.example")}, signature="sv"),
+                }, signature="sv"),
+            },
+        }
+bus = dbus.SessionBus()
+name = dbus.service.BusName(MM, bus)
+obj = FakeMM(bus, "/org/freedesktop/ModemManager1")
+print("ready", flush=True)
+GLib.MainLoop().run()
+'''
+        runner = r'''
+import subprocess, sys
+mm = subprocess.Popen([sys.executable, "-c", sys.argv[1]], stdout=subprocess.PIPE, text=True)
+try:
+    assert mm.stdout.readline().strip() == "ready"
+    out = subprocess.check_output([sys.executable, sys.argv[2], "status"], text=True)
+    print(out.strip(), flush=True)
+finally:
+    mm.terminate()
+    mm.wait(timeout=5)
+'''
+        proc = subprocess.run(
+            ['dbus-run-session', '--', sys.executable, '-c', runner, fake, str(TOOL)],
+            env=self.env, capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(proc.stdout.strip())
+        self.assertTrue(data['installed'])
+        self.assertTrue(data['running'])
+        self.assertEqual((data['carrier'], data['registration'], data['tech'], data['signal']),
+                         ('KodiakTel', 'home', 'LTE', 68))
+        self.assertEqual(data['sim'], dict(state='ready', pin_lock='off'))
+        self.assertEqual(data['data'], dict(enabled=True, up=True, available=True))
+        self.assertEqual(data['apn']['in_use'], 'internet.example')
+        self.assertIsNone(data['modem'])
+
+
 if __name__ == '__main__':
     unittest.main()
