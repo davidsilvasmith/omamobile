@@ -166,3 +166,9 @@ Evidence labels: `[V]` = measured on the phone, `[C]` = compiled or tested offli
 - `[V]` **UCM2 caveat:** a profile copied from `cheetah` and left in an overlay shadowed the kodiak profile and left PipeWire on a dummy output; the kodiak UCM file must win, and the sink must stay capped to a quiet volume before playback.
 - `[V]` **Bluetooth voice path:** `BCM4390B1` `sco_routing` reads back `1` (HCI); see [`CONNECTIVITY-PLAN.md`](CONNECTIVITY-PLAN.md) M2. Manual A2DP playback and HFP mic capture worked on paired Bluetooth headphones; automatic headset reconnect across `s2idle` wake is `[U]`.
 - `[U]` The `tas25xx` amplifier tuning and speaker EQ are not final, and multi-device `zuma`/`gs201` regressions on `#394` are untested; levels above a quiet desk volume were not tested.
+
+### Mainline 7.3 follow-up (2026-12-13)
+
+- `[V]` **Haptics (`cs40l27b@43`) post-wake retry on `M/`:** `cs40l26-vibra` (`derekross/linux-omamobile#384`) verified `FF_RUMBLE` and `-EAGAIN` DEVID read retry across sleep on `kodiak` Slot B (`0` first-probe `-EAGAIN` failures).
+- `[V]` **PipeWire / WirePlumber UCM2 binding on `M/`:** inside the RAM-backed Omamobile Wayland session, PipeWire and WirePlumber bind `googleaocsndcar` (`aoc-snd-card` `HiFi.conf` with `S32LE`) cleanly while keeping sink volume capped `<= 8%` and capture quieted by default.
+- `[U]` `tas25xx` (`da21000.i3c`) EQ tuning, `aw88083@34`, and automatic Bluetooth headset reconnection across `s2idle` remain `[U]`.
