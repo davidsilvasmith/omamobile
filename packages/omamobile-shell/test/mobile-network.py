@@ -180,6 +180,41 @@ class DescribeModemManager(unittest.TestCase):
         self.assertEqual((pin['registration'], pin['sim']), ('not-registered', dict(state='pin', pin_lock='on')))
         puk = mn.describe_mm(dict(State=2, UnlockRequired=3), mm_running=True)
         self.assertEqual(puk['sim']['state'], 'puk')
+        disabled_no_sim = mn.describe_mm(dict(State=3, SimPresent=False, SignalQuality=(80, True)), mm_running=True)
+        self.assertEqual(disabled_no_sim['sim']['state'], 'absent')
+        self.assertEqual(disabled_no_sim['signal'], -1)
+
+    def test_mm_nm_gsm_apn_roaming_and_initial_eps(self):
+        v = mn.describe_mm(
+            dict(
+                State=11,
+                AccessTechnologies=1 << 15,
+                SignalQuality=(82, True),
+                OperatorName='ExampleTel',
+                RegistrationState=5,
+                SimPresent=True,
+                BearerConnected=True,
+                BearerApn='fast.example',
+                InitialEpsApn='ims.example',
+                InitialEpsConfiguredApn='ims.example',
+            ),
+            mm_running=True,
+            nm_wwan=True,
+            nm_gsm=dict(apn='fast.example', roaming_allowed=False),
+        )
+        self.assertEqual(v['apn'], dict(
+            in_use='fast.example',
+            source='manual',
+            configured='fast.example',
+            attach_in_use='ims.example',
+            attach_source='manual',
+            attach_configured='ims.example',
+        ))
+        self.assertEqual(v['roaming'], dict(now=True, allowed=False))
+        # RegistrationState 6 (home SMS-only) and 9 (home CSFB-not-preferred) count as home
+        for reg_state in (6, 9):
+            h = mn.describe_mm(dict(State=8, RegistrationState=reg_state, OperatorName='HomeTel'), mm_running=True)
+            self.assertEqual((h['registration'], h['roaming']['now']), ('home', False))
 
 
 class CliModemManager(unittest.TestCase):
@@ -188,11 +223,47 @@ class CliModemManager(unittest.TestCase):
         d = Path(self.dir.name)
         (d / 'bin').mkdir()
         self.log = d / 'log'
+        self.state_file = d / 'nm_state'
+        self.state_file.write_text('gsm-uuid-1\nauto\nyes\nno\n')
         self.mm_bin = d / 'ModemManager'
         self.mm_bin.write_text('#!/bin/sh\n')
         self.mm_bin.chmod(0o755)
         nmcli = d / 'bin' / 'nmcli'
-        nmcli.write_text(f'#!/bin/sh\necho "nmcli $*" >> "{self.log}"\n[ "$1" = radio ] && [ "$2" = wwan ] && [ -z "$3" ] && echo enabled\nexit 0\n')
+        nmcli.write_text(f'''#!/usr/bin/env python3
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+Path({str(self.log)!r}).open('a').write('nmcli ' + ' '.join(args) + '\\n')
+sf = Path({str(self.state_file)!r})
+lines = sf.read_text().splitlines() if sf.exists() else []
+uuid, apn, auto_cfg, home_only = (lines + ['', '', 'yes', 'no'])[:4]
+
+if args == ['radio', 'wwan']:
+    print('enabled')
+elif args[:3] == ['-t', '-f', 'UUID,TYPE,ACTIVE'] and args[3:] == ['connection', 'show']:
+    if uuid:
+        print(f'{{uuid}}:gsm:yes')
+elif len(args) >= 6 and args[:3] == ['-t', '-f', 'gsm.apn,gsm.auto-config,gsm.home-only'] and args[3:5] == ['connection', 'show']:
+    print(f'gsm.apn:{{apn if apn != "auto" else ""}}')
+    print(f'gsm.auto-config:{{auto_cfg}}')
+    print(f'gsm.home-only:{{home_only}}')
+elif args[:3] == ['connection', 'add', 'type'] and 'gsm' in args:
+    uuid = 'gsm-uuid-created'
+    sf.write_text(f'{{uuid}}\\n{{apn}}\\n{{auto_cfg}}\\n{{home_only}}\\n')
+elif args[:2] == ['connection', 'modify']:
+    it = iter(args[3:])
+    for k in it:
+        v = next(it, '')
+        if k == 'gsm.apn':
+            apn = v or 'auto'
+        elif k == 'gsm.auto-config':
+            auto_cfg = v
+        elif k == 'gsm.home-only':
+            home_only = v
+    sf.write_text(f'{{uuid}}\\n{{apn}}\\n{{auto_cfg}}\\n{{home_only}}\\n')
+sys.exit(0)
+''')
         nmcli.chmod(0o755)
         self.env = dict(
             os.environ,
@@ -209,9 +280,39 @@ class CliModemManager(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_mm_nm_apn_roaming_and_validation(self):
+        p = self.run_tool('apn', 'internet.example')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        p = self.run_tool('roaming', 'off')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        log_txt = self.log.read_text()
+        self.assertIn('nmcli connection modify gsm-uuid-1 gsm.apn internet.example gsm.auto-config no', log_txt)
+        self.assertIn('nmcli connection modify gsm-uuid-1 gsm.home-only yes', log_txt)
+
+        # Auto-create GSM connection if none exists yet
+        self.state_file.write_text('\nauto\nyes\nno\n')
+        p = self.run_tool('apn', 'carrier.example')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        log_txt = self.log.read_text()
+        self.assertIn('nmcli connection add type gsm ifname * con-name Mobile data', log_txt)
+        self.assertIn('nmcli connection modify gsm-uuid-created gsm.apn carrier.example gsm.auto-config no', log_txt)
+
+        p = self.run_tool('apn', 'auto')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        auto_log = self.log.read_text()
+        self.assertIn('nmcli connection modify gsm-uuid-created gsm.auto-config yes', auto_log)
+        self.assertNotIn('gsm.apn  gsm.auto-config', auto_log)
+
+        self.assertEqual(self.run_tool('apn', 'bad apn').returncode, 2)
+        self.assertEqual(self.run_tool('attach-apn', 'bad apn').returncode, 2)
+        self.assertEqual(self.run_tool('modem', 'on').returncode, 1)
+
+    def run_tool(self, *args):
+        return subprocess.run([sys.executable, str(TOOL), *args], env=self.env, capture_output=True,
+                              text=True, timeout=20)
+
     def test_mm_data_toggle_and_dbus_status(self):
-        p = subprocess.run([sys.executable, str(TOOL), 'data', 'on'],
-                           env=self.env, capture_output=True, text=True, timeout=10)
+        p = self.run_tool('data', 'on')
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('nmcli radio wwan on', self.log.read_text())
 
@@ -221,6 +322,11 @@ from gi.repository import GLib
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 MM = "org.freedesktop.ModemManager1"
 OM = "org.freedesktop.DBus.ObjectManager"
+STATE = {"attach": ""}
+class FakeModem(dbus.service.Object):
+    @dbus.service.method(MM + ".Modem.Modem3gpp", in_signature="a{sv}")
+    def SetInitialEpsBearerSettings(self, settings):
+        STATE["attach"] = str(settings.get("apn", ""))
 class FakeMM(dbus.service.Object):
     @dbus.service.method(OM, out_signature="a{oa{sa{sv}}}")
     def GetManagedObjects(self):
@@ -239,6 +345,8 @@ class FakeMM(dbus.service.Object):
                     "OperatorName": dbus.String("KodiakTel"),
                     "RegistrationState": dbus.UInt32(1),
                     "EnabledFacilityLocks": dbus.UInt32(0),
+                    "InitialEpsBearer": dbus.ObjectPath("/org/freedesktop/ModemManager1/Bearer/1"),
+                    "InitialEpsBearerSettings": dbus.Dictionary({"apn": dbus.String(STATE["attach"])}, signature="sv"),
                 }, signature="sv"),
             },
             dbus.ObjectPath("/org/freedesktop/ModemManager1/SIM/0"): {
@@ -250,10 +358,17 @@ class FakeMM(dbus.service.Object):
                     "Properties": dbus.Dictionary({"apn": dbus.String("internet.example")}, signature="sv"),
                 }, signature="sv"),
             },
+            dbus.ObjectPath("/org/freedesktop/ModemManager1/Bearer/1"): {
+                MM + ".Bearer": dbus.Dictionary({
+                    "Connected": dbus.Boolean(True),
+                    "Properties": dbus.Dictionary({"apn": dbus.String(STATE["attach"] or "ims.default")}, signature="sv"),
+                }, signature="sv"),
+            },
         }
 bus = dbus.SessionBus()
 name = dbus.service.BusName(MM, bus)
 obj = FakeMM(bus, "/org/freedesktop/ModemManager1")
+modem = FakeModem(bus, "/org/freedesktop/ModemManager1/Modem/0")
 print("ready", flush=True)
 GLib.MainLoop().run()
 '''
@@ -262,6 +377,9 @@ import subprocess, sys
 mm = subprocess.Popen([sys.executable, "-c", sys.argv[1]], stdout=subprocess.PIPE, text=True)
 try:
     assert mm.stdout.readline().strip() == "ready"
+    subprocess.check_call([sys.executable, sys.argv[2], "apn", "internet.example"])
+    subprocess.check_call([sys.executable, sys.argv[2], "roaming", "off"])
+    subprocess.check_call([sys.executable, sys.argv[2], "attach-apn", "ims.kodiak"])
     out = subprocess.check_output([sys.executable, sys.argv[2], "status"], text=True)
     print(out.strip(), flush=True)
 finally:
@@ -280,7 +398,15 @@ finally:
                          ('KodiakTel', 'home', 'LTE', 68))
         self.assertEqual(data['sim'], dict(state='ready', pin_lock='off'))
         self.assertEqual(data['data'], dict(enabled=True, up=True, available=True))
-        self.assertEqual(data['apn']['in_use'], 'internet.example')
+        self.assertEqual(data['roaming'], dict(now=False, allowed=False))
+        self.assertEqual(data['apn'], dict(
+            in_use='internet.example',
+            source='manual',
+            configured='internet.example',
+            attach_in_use='ims.kodiak',
+            attach_source='manual',
+            attach_configured='ims.kodiak',
+        ))
         self.assertIsNone(data['modem'])
 
 
