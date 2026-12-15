@@ -113,6 +113,11 @@ def actual(t, ex, version, make_root, run, ok, read, series, package, parse_qml)
     ok('layout_room()' in about and 'about_fastfetch "${logo_args[@]}"' in about
        and 'about_fastfetch "${measure_args[@]}" --pipe false' in about,
        'real4.5: About picks its layout by terminal size, and the sheen measures what was drawn (0030)')
+    keyboard_layout = read(root, 'usr/share/omarchy/shell/plugins/bar/widgets/KeyboardLayout.qml')
+    ok('property bool emptySeatResolved: false' in keyboard_layout
+       and 'root.emptySeatResolved = true' in keyboard_layout
+       and 'running: (!root.keyboardName && !root.emptySeatResolved) || root.keyboardUnresolved || !InputDevices.healthy' in keyboard_layout,
+       'real4.5: bar KeyboardLayout disarms the 10 s retry timer on a settled empty touch-only seat (0040)')
     # Refuse externally changed package files instead of overwriting them.
     lock_service = Path(root) / (lock + 'Service.qml')
     patched = lock_service.read_text()

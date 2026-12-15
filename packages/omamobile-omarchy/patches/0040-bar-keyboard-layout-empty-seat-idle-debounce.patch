@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: MIT
+# Bar KeyboardLayout: stop the 10 s hyprctl poll on settled touch-only seats.
+#
+# KeyboardLayout.qml previously set keyboardUnresolved = true even when
+# hyprctl succeeded and reported zero typed keyboards (typed.length === 0),
+# keeping its 10 s Timer running indefinitely on touch-only phones. Mark a
+# clean empty typed-keyboard reading as emptySeatResolved so the retry timer
+# disarms until InputDevices.onChanged or Hyprland activelayout/configreloaded
+# events arrive, while still retrying if hyprctl fails or InputDevices is
+# unhealthy.
+#
+# Against Omarchy 4.5.0 (4.5.0-3).
+diff --git i/shell/plugins/bar/widgets/KeyboardLayout.qml w/shell/plugins/bar/widgets/KeyboardLayout.qml
+index 48f3c65..ddbccea 100644
+--- i/shell/plugins/bar/widgets/KeyboardLayout.qml
++++ w/shell/plugins/bar/widgets/KeyboardLayout.qml
+@@ -21,6 +21,9 @@ BarWidget {
+   property string typedKeyboardName: ""
+   // Whether the last reading left the seat's shape in doubt.
+   property bool keyboardUnresolved: false
++  // Touch-only seats have zero typed keyboards; once hyprctl confirms an
++  // empty typed list, disarm the 10 s poll until InputDevices or Hyprland raises an event.
++  property bool emptySeatResolved: false
+   // Nothing to read or switch on the single-layout install most people run, so
+   // the widget ships on the bar and stays out of the way until there are two.
+   // An older Hyprland that doesn't report the list keeps showing the label.
+@@ -168,19 +171,19 @@ BarWidget {
+         const typed = root.typedKeyboards(listed)
+         const kb = root.selectKeyboard(typed)
+         if (!kb || !kb.active_keymap) {
+-          // Either the last keyboard has been unplugged, which the label has to
+-          // stop describing and the click has to stop naming, or keyboards are
+-          // there and none of them reports a keymap. Both leave the shape in
+-          // doubt, so keep asking rather than letting a count from before it
+-          // changed settle the poll.
+-          root.keyboardUnresolved = true
+           if (typed.length === 0) {
+             root.layoutFull = ""
+             root.keyboardName = ""
++            root.keyboardUnresolved = false
++            root.emptySeatResolved = true
++            return
+           }
++          root.emptySeatResolved = false
++          root.keyboardUnresolved = true
+           return
+         }
+ 
++        root.emptySeatResolved = false
+         root.keyboardUnresolved = false
+         root.keyboardName = String(kb.name || "")
+         root.multipleLayouts = kb.layout === undefined || String(kb.layout).indexOf(",") !== -1
+@@ -246,7 +249,7 @@ BarWidget {
+   // forever for an answer only a device change can alter.
+   Timer {
+     interval: 10000
+-    running: !root.keyboardName || root.keyboardUnresolved || !InputDevices.healthy
++    running: (!root.keyboardName && !root.emptySeatResolved) || root.keyboardUnresolved || !InputDevices.healthy
+     repeat: true
+     onTriggered: root.refresh()
+   }
