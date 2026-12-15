@@ -361,7 +361,7 @@ Item {
   function settleTo(open, speed) {
     settle.stop()
     var to = open ? 1 : 0
-    var ms = LauncherModel.settleMs((to - progress) * travel, travel, speed)
+    var ms = Style.duration(LauncherModel.settleMs((to - progress) * travel, travel, speed))
     settle.toOpen = open
     if (ms <= 0) {
       progress = to

@@ -419,6 +419,33 @@ else
   pass "plugin QML parses # SKIP no qmlformat"
 fi
 
+# Panel, tile, switcher, notification and drawer transitions route through
+# Style.duration(...) so Style.reduceMotion collapses them under software rendering.
+for qml in \
+  plugins/omamobile.access/Access.qml \
+  plugins/omamobile.mobilenetwork/MobileNetwork.qml \
+  plugins/omamobile.quicksettings/BluetoothPanel.qml \
+  plugins/omamobile.quicksettings/QuickSettings.qml \
+  plugins/omamobile.quicksettings/RecordPanel.qml \
+  plugins/omamobile.quicksettings/WifiPanel.qml \
+  plugins/omamobile.update/Update.qml \
+  plugins/omamobile.voice/Voice.qml; do
+  grep -c 'Behavior on reveal.*Style\.duration(' "$qml" >/dev/null || fail "$qml reveal routes through Style.duration"
+done
+grep -c 'Style\.duration(LauncherModel\.settleMs(' plugins/omamobile.launcher/Launcher.qml >/dev/null \
+  || fail "Launcher.qml settleTo routes through Style.duration"
+grep -c 'Behavior on scale.*Style\.duration(' plugins/omamobile.quicksettings/EditTile.qml >/dev/null \
+  || fail "EditTile.qml scale routes through Style.duration"
+grep -c 'Behavior on color.*Style\.duration(' plugins/omamobile.quicksettings/Tile.qml >/dev/null \
+  || fail "Tile.qml color routes through Style.duration"
+grep -c 'duration: Style\.duration(160)' plugins/omamobile.quicksettings/NotificationRow.qml >/dev/null \
+  || fail "NotificationRow.qml fold routes through Style.duration"
+[[ $(grep -c 'Style\.duration(140)' plugins/omamobile.quicksettings/QuickSettings.qml) == 3 ]] \
+  || fail "QuickSettings.qml editGrid transitions route through Style.duration"
+[[ $(grep -c 'Style\.duration(160)' plugins/omamobile.switcher/Switcher.qml) == 2 ]] \
+  || fail "Switcher.qml springBack and closeOut route through Style.duration"
+pass "panel and tile transitions route through Style.duration"
+
 # Pure-JS models, under Node when it's there.
 if command -v node >/dev/null; then
   for js in plugins/*/*.js; do
