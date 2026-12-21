@@ -148,6 +148,20 @@ grep -q 'ENV{DEVTYPE}=="host", DRIVERS=="hci_uart_bcm".*omamobile-bt-addr@%k.ser
 [[ ! -e $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-bt-addr@.service ]] \
   || fail "the address unit is not enabled at boot"
 [[ -x $tmp/root/usr/bin/omamobile-bt-addr ]] || fail "omamobile-bt-addr is executable"
+# The Bluetooth side is the Pixel 7 Pro's, byte for byte: the same chip on the
+# same UART. Whoever fixes one copy has to fix the other, so say so here rather
+# than let them drift. Skipped outside the repository, where cheetah's package
+# is not beside ours. (The script cd'd to the package directory at the top.)
+cheetah=$(cd ../omamobile-device-cheetah 2>/dev/null && pwd || true)
+if [[ -n $cheetah ]]; then
+  for f in bin/omamobile-bt-addr \
+           vendor/systemd/system/omamobile-bt-addr@.service \
+           vendor/udev/rules.d/80-omamobile-bt-addr.rules \
+           vendor/modprobe.d/omamobile-bluetooth.conf; do
+    cmp -s "$f" "$cheetah/$f" \
+      || fail "$f differs from the Pixel 7 Pro's copy (fix both, or say here why they differ)"
+  done
+fi
 grep -q 'KERNEL=="sda", MODE="0000"' "$tmp/root/usr/lib/udev/rules.d/10-omamobile-storage.rules" \
   || fail "the whole-disk node is made inaccessible"
 grep -q 'ID_PART_ENTRY_NAME}!="userdata"' "$tmp/root/usr/lib/udev/rules.d/10-omamobile-storage.rules" \
