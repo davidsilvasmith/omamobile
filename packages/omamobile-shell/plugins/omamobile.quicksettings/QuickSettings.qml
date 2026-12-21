@@ -1125,13 +1125,11 @@ Item {
     property bool available: false
     property bool enabled: false
     property bool running: false
-    property bool commandMissing: false
     readonly property string icon: enabled ? "󰍎" : "󰍐"
     readonly property string status: !available ? "No GNSS" : !enabled ? "Off" : running ? "In use" : "On"
 
     function refresh() {
-      if (commandMissing || locationRead.running) return
-      locationRead.running = true
+      if (!locationRead.running) locationRead.running = true
     }
 
     function toggle() {
@@ -1144,8 +1142,8 @@ Item {
 
   Process {
     id: locationRead
-    // Check PATH once before exec so hosts without omamobile-gnss do not
-    // fork/exec and emit a missing-binary warning on every shade open.
+    // Look on PATH first: without omamobile-gnss, starting it would log a
+    // missing-binary warning at every opening of the shade.
     command: ["sh", "-c", "command -v omamobile-gnss >/dev/null 2>&1 || exit 127; exec omamobile-gnss status --json"]
     stdout: StdioCollector {
       waitForEnd: true
@@ -1157,16 +1155,7 @@ Item {
         location.running = !!info && info.running === "yes"
       }
     }
-    onExited: function(exitCode) {
-      if (exitCode === 127) {
-        location.commandMissing = true
-        location.available = false
-        location.enabled = false
-        location.running = false
-      } else if (exitCode !== 0) {
-        location.available = false
-      }
-    }
+    onExited: function(exitCode) { if (exitCode !== 0) location.available = false }
   }
 
   Process {
