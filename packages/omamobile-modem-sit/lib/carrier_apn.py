@@ -17,16 +17,22 @@ internet_cid and the modem-managed data profiles (profile_<ID> = the
 The SIM's home network (MCC and MNC) is the start of its IMSI. It is looked
 up first in the project's overrides (apn-overrides.conf: carriers the
 database gets wrong, each with the carrier's public APN page), including
-optional [MCC/MNC:imsi=<prefix>] MVNO sections matched by longest IMSI
-prefix before plain [MCC/MNC], then in the system's carrier database,
-mobile-broadband-provider-info's serviceproviders.xml (GNOME, CC-PDDC
-public-domain dedication; the same file NetworkManager and ModemManager use).
+optional [MCC/MNC:gid1=<hex>] and [MCC/MNC:imsi=<prefix>] MVNO sections
+matched before plain [MCC/MNC] (precedence: longest matching GID1 prefix,
+then longest matching IMSI prefix, then plain MCC/MNC), then in the system's
+carrier database, mobile-broadband-provider-info's serviceproviders.xml
+(GNOME, CC-PDDC public-domain dedication; the same file NetworkManager and
+ModemManager use).
 
-Only the MCC and MNC leave home_plmn(); lookup() also uses the IMSI in
-memory solely to match [MCC/MNC:imsi=<prefix>] MVNO override sections,
-dropping it before returning. Nothing here logs and no part of the IMSI is
-ever returned; the caller logs where the APN came from, never the IMSI, the
-network code or the APN itself.
+Only the MCC and MNC leave home_plmn(); lookup() also uses the IMSI and
+optional GID1 in memory solely to match MVNO override sections, dropping both
+before returning. Nothing here logs and no part of the IMSI or GID1 is ever
+returned; the caller logs where the APN came from, never the IMSI, the GID1,
+the network code or the APN itself.
+
+Note: sit.py/isim.py currently allow SIM_IO (0x0208) only for the ISIM's
+EF_PCSCF (0x6F09). Reading the USIM's EF_GID1 (0x6F3E) is not wired here;
+callers may pass gid1= once a maintainer-approved SIM_IO path exists.
 """
 import configparser
 import os
@@ -51,6 +57,21 @@ THREE_DIGIT_MNC = frozenset({
 # an APN without a usage element is an internet APN too.
 INTERNET_USAGES = ('internet', 'mms-internet-hipri', 'mms-internet-hipri-fota')
 APN = re.compile(r'[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*')
+GID1_HEX = re.compile(r'[0-9a-fA-F]+')
+MAX_GID1_HEX_LEN = 64
+
+
+def normalize_gid1(gid1):
+    """Normalize a hex GID1 string to lowercase, or '' if absent/malformed.
+    Accepts even-length hex digits (1..32 bytes) without a prefix. Never
+    raises, logs, or leaks the caller's value."""
+    if not isinstance(gid1, str):
+        return ''
+    value = gid1.strip()
+    if (not value or len(value) % 2 != 0 or len(value) > MAX_GID1_HEX_LEN
+            or not GID1_HEX.fullmatch(value)):
+        return ''
+    return value.lower()
 
 
 def home_plmn(imsi):
@@ -115,15 +136,29 @@ def _resolve_override_section(parser, key):
     return override_values(section)
 
 
-def from_overrides(mcc, mncs, path=None, imsi=None):
+def from_overrides(mcc, mncs, path=None, imsi=None, gid1=None):
     parser = configparser.ConfigParser(interpolation=None, default_section='-no-defaults-')
     try:
         if not parser.read(path or OVERRIDES):
             return None
     except configparser.Error:
         return None
+    sim_gid1 = normalize_gid1(gid1)
     for mnc in mncs:
         plmn = mcc + mnc
+        if sim_gid1:
+            gid1_tag = f'{mcc}/{mnc}:gid1='
+            gid1_candidates = []
+            for name in parser.sections():
+                if not name.startswith(gid1_tag):
+                    continue
+                prefix = normalize_gid1(name[len(gid1_tag):])
+                if prefix and sim_gid1.startswith(prefix):
+                    gid1_candidates.append((len(prefix), name))
+            for _, name in sorted(gid1_candidates, key=lambda item: (-item[0], item[1])):
+                found = _resolve_override_section(parser, name)
+                if found:
+                    return found
         if imsi:
             prefix_tag = f'{mcc}/{mnc}:imsi='
             candidates = []
@@ -202,13 +237,18 @@ def from_database(mcc, mncs, path=None):
     return None
 
 
-def lookup(imsi, database=None, overrides=None):
+def lookup(imsi, database=None, overrides=None, gid1=None):
     """The internet APN, the attach APN ('' for the internet APN, "none" for
     no attach APN at all), and, when an override names them, the IMS APN,
     ims_first, internet_cid and the data profiles, for the SIM with this
-    IMSI, or None. The result holds no part of the IMSI."""
+    IMSI (and optional hex GID1 for [MCC/MNC:gid1=<hex>] MVNO overrides),
+    or None. Precedence: longest matching GID1 prefix, longest matching
+    IMSI prefix, plain MCC/MNC, then the carrier database. Behavior is
+    unchanged when gid1 is None, empty or malformed. The result holds no
+    part of the IMSI or GID1."""
     try:
         mcc, mncs = home_plmn(imsi)
     except ValueError:
         return None
-    return from_overrides(mcc, mncs, overrides, imsi=imsi) or from_database(mcc, mncs, database)
+    return (from_overrides(mcc, mncs, overrides, imsi=imsi, gid1=gid1)
+            or from_database(mcc, mncs, database))

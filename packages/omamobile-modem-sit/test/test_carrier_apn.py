@@ -2,7 +2,9 @@
 """The automatic APN: the SIM's home network code looked up in the project's
 overrides, then in the carrier database. Every IMSI here is a made-up one:
 a carrier's public network code followed by zeros."""
+import configparser
 import env  # noqa: F401  (paths and sys.path first)
+import io
 import os
 from pathlib import Path
 import tempfile
@@ -222,6 +224,95 @@ class CarrierApnTests(unittest.TestCase):
             self.assertTrue(parsed.apn)
         tmo = carrier_apn.lookup('310260000123456', self.db, str(OVERRIDES))
         self.assertEqual((tmo['apn'], tmo['source']), ('wholesale.example', 'carrier-database'))
+
+    def test_gid1_precedence_prefix_case_and_malformed_inputs(self):
+        path = os.path.join(self.dir, 'gid1.conf')
+        Path(path).write_text(
+            '[310/240]\nname = Host\napn = host.example\n'
+            '[310/240:imsi=31024099]\nname = ImsiMVNO\napn = imsi.example\n'
+            '[310/240:gid1=42]\nname = BroadGID\napn = broad-gid.example\n'
+            '[310/240:gid1=4276]\nname = ExactGID\napn = exact-gid.example\n'
+            '[310/240:gid1=BADG]\napn = badhex.example\n'
+            '[310/240:gid1=427]\napn = oddnib.example\n'
+            '[310/240:gid1=]\napn = emptygid.example\n')
+        subscriber = '310240990123456'
+        # Longest GID1 prefix beats both shorter GID1 and IMSI prefix.
+        found = carrier_apn.lookup(subscriber, self.db, path, gid1='4276FFFF')
+        self.assertEqual((found['apn'], found['carrier'], found['source']),
+                         ('exact-gid.example', 'ExactGID', 'override'))
+        self.assertNotIn('4276', repr(found))
+        self.assertNotIn('0123456', repr(found))
+        # Case-insensitive matching.
+        found_ci = carrier_apn.lookup(subscriber, self.db, path, gid1='4276ff')
+        self.assertEqual(found_ci['apn'], 'exact-gid.example')
+        # Shorter matching GID1 still beats IMSI prefix.
+        broad = carrier_apn.lookup(subscriber, self.db, path, gid1='4200')
+        self.assertEqual(broad['apn'], 'broad-gid.example')
+        # None, empty, non-matching, or malformed GID1 falls through to IMSI / plain section.
+        for gid1 in (None, '', '   ', '9999', 'zzzz', '427', '0x4276', '42 76', 12345, '42' * 33):
+            with self.subTest(gid1=gid1):
+                res = carrier_apn.lookup(subscriber, self.db, path, gid1=gid1)
+                self.assertEqual((res['apn'], res['carrier'], res['source']),
+                                 ('imsi.example', 'ImsiMVNO', 'override'))
+        # Without IMSI prefix match, malformed/absent GID1 falls back to plain MCC/MNC.
+        plain = carrier_apn.lookup('310240000123456', self.db, path, gid1='not-hex')
+        self.assertEqual((plain['apn'], plain['carrier'], plain['source']),
+                         ('host.example', 'Host', 'override'))
+
+    def test_shipped_overrides_match_310240_fi_and_tello_via_gid1(self):
+        import data_call
+        # Google Fi 310/240 GID1 4276 (also with trailing EF_GID1 FF padding).
+        fi = carrier_apn.lookup('310240000123456', self.db, str(OVERRIDES), gid1='4276FFFF')
+        self.assertEqual((fi['apn'], fi['attach_apn'], fi['ims_apn'], fi['carrier'], fi['source']),
+                         ('h2g2', 'h2g2', 'ims', 'Google Fi', 'override'))
+        self.assertEqual(fi['profiles'], [
+            ('0', 'h2g2; types=default,supl,mms,fota,cbs,ia; ip=ipv6; roaming_ip=ipv4'),
+            ('2', 'ims; types=ims; ip=ipv6; roaming_ip=ipv4v6')])
+        self.assertEqual(fi['refused'], [])
+        self.assertNotIn('4276', repr(fi))
+        for key, value in fi['profiles']:
+            self.assertTrue(data_call.parse_profile(key, value).apn)
+        # Tello 310/240 GID1 6941.
+        tello = carrier_apn.lookup('310240000654321', self.db, str(OVERRIDES), gid1='6941')
+        self.assertEqual((tello['apn'], tello['attach_apn'], tello['ims_apn'], tello['carrier'], tello['source']),
+                         ('tello', 'tello', 'ims', 'Tello', 'override'))
+        self.assertEqual(tello['profiles'], [
+            ('0', 'tello; types=default,supl,mms,fota,cbs,ia; ip=ipv4v6'),
+            ('2', 'ims; types=ims; ip=ipv6; roaming_ip=ipv4v6')])
+        self.assertEqual(tello['refused'], [])
+        self.assertNotIn('6941', repr(tello))
+        for key, value in tello['profiles']:
+            self.assertTrue(data_call.parse_profile(key, value).apn)
+        # Plain T-Mobile 310/240 with no/non-matching GID1 falls through to database.
+        db_310240 = os.path.join(self.dir, 'tmo240.xml')
+        Path(db_310240).write_text('''<?xml version="1.0"?>
+<serviceproviders format="2.0"><country code="us">
+  <provider primary="true"><name>T-Mobile</name><gsm>
+    <network-id mcc="310" mnc="240"/>
+    <apn value="fast.t-mobile.com"><usage type="internet"/></apn></gsm></provider>
+</country></serviceproviders>
+''')
+        for gid1 in (None, '', '9999'):
+            with self.subTest(gid1=gid1):
+                tmo = carrier_apn.lookup('310240000123456', db_310240, str(OVERRIDES), gid1=gid1)
+                self.assertEqual((tmo['apn'], tmo['source']), ('fast.t-mobile.com', 'carrier-database'))
+        # Existing 310/260 97 Fi override regression (independent of GID1).
+        fi_260 = carrier_apn.lookup('310260970123456', self.db, str(OVERRIDES), gid1='9999')
+        self.assertEqual((fi_260['apn'], fi_260['carrier'], fi_260['source']),
+                         ('h2g2', 'Google Fi', 'override'))
+
+    def test_overrides_configparser_round_trip(self):
+        parser = configparser.ConfigParser(interpolation=None, default_section='-no-defaults-')
+        self.assertTrue(parser.read(str(OVERRIDES)))
+        for sec in ('310/260:imsi=31026097', '310/240:gid1=4276', '310/240:gid1=6941'):
+            self.assertTrue(parser.has_section(sec), sec)
+        buf = io.StringIO()
+        parser.write(buf)
+        rt_path = os.path.join(self.dir, 'roundtrip.conf')
+        Path(rt_path).write_text(buf.getvalue())
+        fi = carrier_apn.lookup('310240000123456', self.db, rt_path, gid1='4276')
+        tello = carrier_apn.lookup('310240000123456', self.db, rt_path, gid1='6941')
+        self.assertEqual((fi['apn'], tello['apn']), ('h2g2', 'tello'))
 
 
 @unittest.skipUnless(SYSTEM_DB.exists(), 'mobile-broadband-provider-info is not installed')
