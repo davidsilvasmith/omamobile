@@ -3,6 +3,127 @@
 
 Tracking issue: https://github.com/omamobile/omamobile/issues/199
 
+## 2026-12-26 persistent development build and matrix evidence
+
+These results are from one Pixel 11 Pro XL on the unreleased persistent Slot B
+development image `#14d`: `7.3.0-rc6-omamobile-kodiak-slotb #14`, built
+2026-12-25 18:18:28 UTC. The root was `/dev/sda42` (`ext4`, read-write).
+The kernel and device support are a development integration of open
+`linux-omamobile` work, not a released Omamobile kernel or device package.
+Where an individual public branch is relevant, it is linked below; the tested
+image is not represented by any one of those branches. Earlier Stock-D1 and
+RAM-root findings remain separately labelled below and in the subsystem plans.
+
+### Boot, storage and retained state
+
+- `[V]` The native system booted repeatedly from Slot B into the persistent
+  Hyprland and Quickshell session. A paired warm rollback and restore of
+  `boot_b` plus `vendor_kernel_boot_b` passed all three boots: user state was
+  retained in `12/12` domains, the AoC sound card enumerated in `3/3`, and a
+  quiet playback check passed in `3/3`. The restored image used `boot_b`
+  SHA-256 prefix `5147530b` and `vendor_kernel_boot_b` prefix `60d9f54a`.
+- `[V]` A later attended power-off/on retained `12/12` observed user-state
+  domains, and the low-write power sampler returned enabled and running with
+  its three installed files unchanged. This does not yet prove the bootloader
+  retry count or pre-arm reboot-mode state: the sampler saw the reboot-mode
+  service only after it had armed, so a pre-arm capture is still required.
+- `[V]` The paired storage checks around the qualifying runs kept 38 Slot-A
+  partitions, 13 calibration/NV partitions and `super` at zero writes. This is
+  a development install on `userdata`, not released install support. The
+  upstream UFS support and read-only guards remain under review in
+  [linux-omamobile#398](https://github.com/omamobile/linux-omamobile/pull/398).
+
+### Display, GPU, input and sessions
+
+- `[V]` The native `1344x2992` OLED, Hyprland and Quickshell session rendered
+  on the physical panel. Natural idle lock followed by DRM DPMS off produced a
+  fully dark panel, and wake returned to a clean lock UI. The display series is
+  still open as
+  [linux-omamobile#402](https://github.com/omamobile/linux-omamobile/pull/402)
+  and [#403](https://github.com/omamobile/linux-omamobile/pull/403); the separate
+  Sway documentation PR [omamobile#1318](https://github.com/omamobile/omamobile/pull/1318)
+  remains open and was not changed here.
+- `[V]` The development PowerVR stack rendered the native session and survived
+  the checked suspend/wake paths without a recorded PVR/DRM fault. This is
+  local test-image evidence, not released GPU support or broad application
+  compatibility.
+- `[V]` Basic physical touch and the hardware buttons have been used in the
+  native session. Touch survives the checked sleep path, but broad gesture,
+  edge and application coverage is incomplete; the SPI sleep fix remains open
+  as [linux-omamobile#391](https://github.com/omamobile/linux-omamobile/pull/391).
+
+### USB, connectivity and power hardware
+
+- `[V]` USB NCM networking and SSH work on the development image. USB data
+  correctly inhibited automatic sleep while attached. The DWC3/USB work is
+  still open in [linux-omamobile#395](https://github.com/omamobile/linux-omamobile/pull/395)
+  and [#399](https://github.com/omamobile/linux-omamobile/pull/399).
+- `[V]` Wi-Fi associated and carried traffic; it was up in every sample of the
+  3.06-hour unplugged observation, and reconnected with HTTP and HTTPS checks
+  after the checked 114.56-second deep suspend. BCM4390 IDs merged in
+  [linux-omamobile#481](https://github.com/omamobile/linux-omamobile/pull/481),
+  while the remaining power-management work is open in
+  [#390](https://github.com/omamobile/linux-omamobile/pull/390).
+- `[V]` Bluetooth powered up, paired-headset A2DP playback and HFP microphone
+  capture have worked manually, and the controller was powered after the
+  checked suspend. Automatic headset reconnect and broad coexistence remain
+  unqualified; the BCM4390 work is open in
+  [linux-omamobile#386](https://github.com/omamobile/linux-omamobile/pull/386).
+- `[V]` The MAX77779 gauge reported percentage, voltage, current and
+  temperature, and the development image exposed a charging supply. Safe
+  charging policy, charge limits and a full charge are not qualified. The SPMI
+  power work remains open in
+  [linux-omamobile#357](https://github.com/omamobile/linux-omamobile/pull/357)
+  and [#401](https://github.com/omamobile/linux-omamobile/pull/401).
+
+### Audio, peripherals and Android-container scope
+
+- `[V]` AoC audio enumerated on all three paired rollback/restore boots, and
+  quiet speaker playback passed on each. Microphone capture and manual
+  Bluetooth audio have also been exercised. These are manual development-image
+  results; the AoC series remains open in
+  [linux-omamobile#394](https://github.com/omamobile/linux-omamobile/pull/394).
+- `[V]` The CS40L26 haptic and LM3644 torch have each worked by hand. The
+  haptic change remains open in
+  [linux-omamobile#384](https://github.com/omamobile/linux-omamobile/pull/384);
+  camera capture has not been demonstrated, so the torch result is not a
+  camera result.
+- `[V]` NFC polling worked manually on the development image. GNSS exposed a
+  device node in an earlier manual probe but returned no fix, so GNSS remains
+  work in progress rather than working. AoC sensor sessions reached only a
+  partial sensor result without auto-rotate; sensors remain work in progress.
+- `[V]` A RAM-staged Waydroid session displayed Android Settings and Calculator
+  on the physical OLED and passed the bounded two-app network soak. That is not
+  broad Android-app compatibility, camera coverage, or evidence that Waydroid
+  is enabled by default.
+
+### Suspend and measured power limits
+
+- `[V]` Five deep-suspend probes passed on the earlier `#13` development kernel
+  built from local commit `2733c2f5e4b6` with upstream commit
+  `beeec0404622`. On `#14d`, natural idle blanking worked and one detached
+  114.56-second deep suspend woke by the DA9188 RTC with Wi-Fi reconnected and
+  Bluetooth powered. The contemporaneous read-only provenance for that one
+  `#14d` suspend run was incomplete, so it is functional suspend evidence, not
+  a complete storage-qualification run. The relevant watchdog and RTC changes
+  remain open in [linux-omamobile#392](https://github.com/omamobile/linux-omamobile/pull/392)
+  and [#363](https://github.com/omamobile/linux-omamobile/pull/363).
+- `[V]` A low-write sampler recorded 576 consecutive one-minute samples over
+  9.625 hours with no gaps. Its longest unplugged span was 3.06 hours, all with
+  the screen on and Wi-Fi up: battery `85 -> 65%`, mean `355.39 mA` discharge,
+  approximately `6.532%/h`. This is a partial, non-comparable screen-on
+  observation. No screen-off floor, multi-hour standby run or full discharge
+  has been measured.
+
+### Still unresolved
+
+- `[V]` A restricted RF-off probe detected the eSIM path without enabling the
+  radio. Cellular registration, calls, texts, mobile data and emergency calls
+  do not work and were not claimed by that probe.
+- `[U]` Camera capture and fingerprint enrollment/unlock have not been
+  demonstrated on this development build. They remain `no` in the device
+  matrix. No result above is a claim of released or default-on support.
+
 ## Verified Stock-D1 + M1/G7/G8 bringup findings (2026-12-03 / 2026-12-04)
 
 - `[V]` **2026-12-03 — Stock D1 (`CP4A.261105.040.D1`) DTB & DTBO:** `vendor_kernel_boot.img` carries two separate base DTBs with `/soc_compatible` `A0` (`0x06:0:0:0`) and `B0` (`0x06:1:0:0`); a second retail unit (originally `CD1A.260905.001.A1`, updated to `CP4A.261105.040.D1`) reports `B0`. `dtbo.img` carries two `kodiak` (`board_id=0x80406`) overlays: entry `37` (`board_rev=0x10000`, `google,malibu-kodiak`) and entry `48` (`board_rev=0x10001`, `google,malibu-kodiak_2`).
