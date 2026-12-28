@@ -29,7 +29,7 @@ def extract_between(text, start_marker, end_marker):
 bar_src = (plugins / "omamobile.bar/Bar.qml").read_text()
 bar_block = extract_between(
     bar_src,
-    "  WakeLinkClient { id: wakeClient }",
+    "  WakeLinkClient { id: wakeClient; autoWatch: false }",
     "  readonly property var networkDevices:",
 )
 
@@ -267,6 +267,23 @@ TestCase {
     compare(clockAW.date.getTime(), t1, "AgendaWidget refreshes immediately on wake")
     compare(clockCD.date.getTime(), t1, "countdown widget refreshes immediately on wake")
     compare(cd.days, initialCountdownDays - 1, "countdown day count updates after crossing midnight")
+  }
+
+  function test_barRefreshesWhenWakeLinkIsSplit() {
+    var b = make(barComp)
+    var t0 = Quickshell.clockMs
+    compare(b.clock.date.getTime(), t0)
+
+    // Simulate Bar.qml's WakeLinkClient registering in a separate WakeLink.js
+    // instance (as observed on Pixel 7 Pro): clearing Bar.qml's WakeLink must
+    // not stop Bar's own clock from refreshing on PrepareForSleep(false).
+    WakeLink.clear()
+    var t1 = t0 + 13 * 60 * 1000
+    Quickshell.clockMs = t1
+    b.sleepWatch.emitStdout('{"type":"b","data":[false]}')
+    tryCompare(b.clock, "enabled", true, 500)
+    compare(b.wakeClient.wakeCount, 1)
+    compare(b.clock.date.getTime(), t1, "bar clock refreshes even when WakeLink.js is not shared")
   }
 
   function test_darkScreenUnblankAndDestroyedClient() {

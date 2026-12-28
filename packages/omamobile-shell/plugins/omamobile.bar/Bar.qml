@@ -99,7 +99,10 @@ Item {
 
   // ---------------------------------------------------------------- state
 
-  WakeLinkClient { id: wakeClient }
+  // Trigger the bar's own client directly rather than relying on WakeLink.js
+  // identity: on a Pixel 7 Pro, Bar.qml's WakeLinkClient registered into a
+  // second WakeLink.js copy separate from Bar.qml, Home, and QuickSettings.
+  WakeLinkClient { id: wakeClient; autoWatch: false }
 
   property bool sleepWatchStopped: false
   property int sleepWatchFailures: 0
@@ -123,7 +126,10 @@ Item {
     running: !root.sleepWatchStopped
     stdout: SplitParser {
       onRead: function(line) {
-        if (root.parsePrepareForSleep(line)) WakeLink.notify()
+        if (root.parsePrepareForSleep(line)) {
+          WakeLink.notify()
+          wakeClient.trigger()
+        }
       }
     }
     onExited: function(code) {

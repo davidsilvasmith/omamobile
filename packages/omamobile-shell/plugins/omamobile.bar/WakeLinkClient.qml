@@ -13,6 +13,9 @@ Item {
   property int wakeCount: 0
   property int wakeToken: 0
   property bool alive: true
+  // Set false by Bar.qml, which calls trigger() directly so it never depends
+  // on WakeLink.js sharing a single module instance with its own client.
+  property bool autoWatch: true
 
   function trigger() {
     if (!alive) return
@@ -24,6 +27,6 @@ Item {
     })
   }
 
-  Component.onCompleted: WakeLink.watch(client, function() { client.trigger() })
-  Component.onDestruction: { alive = false; WakeLink.unwatch(client) }
+  Component.onCompleted: if (autoWatch) WakeLink.watch(client, function() { client.trigger() })
+  Component.onDestruction: { alive = false; if (autoWatch) WakeLink.unwatch(client) }
 }
