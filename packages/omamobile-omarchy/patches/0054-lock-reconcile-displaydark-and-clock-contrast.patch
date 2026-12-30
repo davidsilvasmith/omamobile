@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: MIT
+# Lock (v2): expose displayDark/wakeSerial/blankSerial in lock status() IPC,
+# reconcile stale displayDark when Hyprland turns DPMS on externally (both via
+# Hyprland socket2 dpms>>1 / dpmsv2>>...,1 AND via edge-triggered hardware
+# DRM dpms / backlight bl_power FileView watch for Hyprland 0.57.2 builds where
+# hl.dsp.dpms emits zero socket2 events; zero wakeProcess loops, zero idle forks,
+# leaving 0029 double-tap-to-wake untouched on dpms=0 / palm touches), and add a
+# subtle translucent contrast scrim behind LockGlance's timeLabel so clock digits
+# stay legible over bright wallpaper emblems on both software and GPU renderers.
+#
+# Against Omarchy 4.5.0 (4.5.0-3), after 0003, 0009, 0013, 0021, 0023,
+# 0029, 0038, 0039 and 0053.
+
+diff --git i/shell/plugins/lock/LockGlance.qml w/shell/plugins/lock/LockGlance.qml
+index 6f8eb5a..c45dd10 100644
+--- i/shell/plugins/lock/LockGlance.qml
++++ w/shell/plugins/lock/LockGlance.qml
+@@ -433,19 +433,37 @@ Item {
+         width: Math.min(Style.space(380), parent.width - Style.space(32))
+         spacing: 0
+ 
+-        Text {
+-          id: timeLabel
+-          objectName: "lockGlanceTime"
++        Item {
++          id: timeLabelBox
+           width: parent.width
+-          horizontalAlignment: Text.AlignHCenter
+-          textFormat: Text.PlainText
+-          text: Glance.glanceTime(clock.date, glance.twelveHour)
+-          color: Commons.Color.lock.text
+-          font.family: Style.font.family
+-          font.weight: Font.Light
+-          font.pixelSize: Math.round(Style.font.displayLarge * 3.7)
+-          fontSizeMode: Text.HorizontalFit
+-          minimumPixelSize: Style.font.display
++          height: timeLabel.height
++
++          // Subtle contrast scrim keeps clock digits legible over bright
++          // wallpaper emblems on both software and GPU renderers.
++          Rectangle {
++            objectName: "lockGlanceTimeScrim"
++            visible: timeLabel.paintedWidth > 0
++            anchors.centerIn: timeLabel
++            width: Math.min(parent.width, timeLabel.paintedWidth + Style.space(36))
++            height: timeLabel.paintedHeight + Style.space(12)
++            radius: Style.space(28)
++            color: Qt.rgba(0, 0, 0, 0.34)
++          }
++
++          Text {
++            id: timeLabel
++            objectName: "lockGlanceTime"
++            width: parent.width
++            horizontalAlignment: Text.AlignHCenter
++            textFormat: Text.PlainText
++            text: Glance.glanceTime(clock.date, glance.twelveHour)
++            color: Commons.Color.lock.text
++            font.family: Style.font.family
++            font.weight: Font.Light
++            font.pixelSize: Math.round(Style.font.displayLarge * 3.7)
++            fontSizeMode: Text.HorizontalFit
++            minimumPixelSize: Style.font.display
++          }
+         }
+ 
+         Text {
+diff --git i/shell/plugins/lock/Service.qml w/shell/plugins/lock/Service.qml
+index e70a6ce..a35f7ce 100644
+--- i/shell/plugins/lock/Service.qml
++++ w/shell/plugins/lock/Service.qml
+@@ -1,5 +1,6 @@
+ import QtQuick
+ import Quickshell
++import Quickshell.Hyprland
+ import Quickshell.Io
+ import Quickshell.Services.Pam
+ import Quickshell.Wayland
+@@ -271,6 +272,94 @@ Item {
+     nudgeFingerprint()
+   }
+ 
++  // Track hardware panel power state (DRM connector dpms or backlight bl_power)
++  // so external DPMS-on wakes still reconcile stale displayDark on Hyprland
++  // builds (such as 0.57.2) where hl.dsp.dpms emits no socket2 dpms events.
++  property string displayPowerFile: ""
++  property string displayPowerKind: ""
++  property bool displaySawHardwareDark: false
++
++  // Reconcile stale displayDark if Hyprland turns DPMS on externally
++  // without going through `omarchy-shell lock wake`. Never invokes
++  // wakeProcess, so it cannot create a dpms>>1 feedback loop.
++  function reconcileDisplayLit() {
++    if (!displayDark || !currentlyLocked()) return
++    displayDark = false
++    displaySawHardwareDark = false
++    wakeSerial += 1
++    if (lockRequested) armBlankTimer()
++    resumeFingerprint()
++  }
++
++  function applyDisplayPowerProbe(line) {
++    var text = String(line || "").trim()
++    var sep = text.indexOf(":")
++    if (sep <= 0) return
++    displayPowerKind = text.slice(0, sep)
++    displayPowerFile = text.slice(sep + 1)
++    if (displayDark && currentlyLocked()) displayPowerView.reload()
++  }
++
++  function handleDisplayPowerRead(raw) {
++    if (!currentlyLocked() || !displayDark) {
++      displaySawHardwareDark = false
++      return
++    }
++    var value = String(raw || "").trim()
++    if (!value) return
++    var isDark = displayPowerKind === "drm_dpms" ? value === "Off" : value !== "0"
++    var isLit = displayPowerKind === "drm_dpms" ? value === "On" : value === "0"
++    if (isDark) {
++      displaySawHardwareDark = true
++    } else if (isLit && displaySawHardwareDark) {
++      reconcileDisplayLit()
++    }
++  }
++
++  onDisplayDarkChanged: {
++    displaySawHardwareDark = false
++    if (displayDark && currentlyLocked() && displayPowerFile !== "") {
++      displayPowerView.reload()
++    }
++  }
++
++  Connections {
++    target: Hyprland
++    function onRawEvent(event) {
++      if (!root.currentlyLocked() || !root.displayDark) return
++      var data = String(event.data || "")
++      var lit = (event.name === "dpms" && data === "1") ||
++        (event.name === "dpmsv2" && data.split(",").pop() === "1")
++      if (lit) root.reconcileDisplayLit()
++    }
++  }
++
++  Process {
++    id: displayPowerProbeProc
++    running: true
++    command: ["bash", "-c", "sys=\"${OMAMOBILE_KEYS_SYSFS:-/sys}\"; for f in \"$sys\"/class/drm/card*-{DSI,eDP,LVDS}-*; do if [[ -r $f/dpms && -r $f/status && $(<\"$f/status\") == connected ]]; then printf 'drm_dpms:%s\\n' \"$f/dpms\"; exit 0; fi; done; dev=$(omarchy-hw-display 2>/dev/null || true); if [[ -n $dev && -r $sys/class/backlight/$dev/bl_power ]]; then printf 'bl_power:%s\\n' \"$sys/class/backlight/$dev/bl_power\"; fi"]
++    stdout: StdioCollector {
++      id: displayPowerProbeOut
++      waitForEnd: true
++      onStreamFinished: root.applyDisplayPowerProbe(displayPowerProbeOut.text)
++    }
++  }
++
++  FileView {
++    id: displayPowerView
++    path: root.displayPowerFile
++    printErrors: false
++    onLoaded: root.handleDisplayPowerRead(text())
++  }
++
++  Timer {
++    id: displayPowerPollTimer
++    interval: 1000
++    repeat: true
++    running: root.currentlyLocked() && root.displayDark && root.displayPowerFile !== ""
++    onTriggered: displayPowerView.reload()
++  }
++
+   // Asked for again every second while a call rings. The hold ends by itself, so
+   // a call card that dies can't leave the reader off; the password always works.
+   function holdFingerprint() {
+@@ -991,6 +1080,9 @@ Item {
+         fingerprint: root.fingerprintConfigured,
+         fingerprintUnavailable: root.fingerprintUnavailable,
+         authenticating: root.authenticating,
++        displayDark: root.displayDark,
++        wakeSerial: root.wakeSerial,
++        blankSerial: root.blankSerial,
+         lastEvent: root.lastEvent,
+         lastEventAt: root.lastEventAt
+       })
