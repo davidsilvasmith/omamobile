@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: MIT
+# Lock: expose displayDark/wakeSerial/blankSerial in lock status() IPC,
+# reconcile stale displayDark when Hyprland emits dpms>>1 / dpmsv2>>...,1
+# externally (without invoking wakeProcess, avoiding feedback loops, and
+# leaving 0029 double-tap-to-wake untouched on dpms=0 / palm touches), and
+# add a subtle translucent contrast scrim behind LockGlance's timeLabel so
+# clock digits stay legible over bright wallpaper emblems on both software
+# and GPU renderers.
+#
+# Against Omarchy 4.5.0 (4.5.0-3), after 0003, 0009, 0013, 0021, 0023,
+# 0029, 0038, 0039 and 0053.
+
+diff --git i/shell/plugins/lock/LockGlance.qml w/shell/plugins/lock/LockGlance.qml
+index f88959e..ec8851b 100644
+--- i/shell/plugins/lock/LockGlance.qml
++++ w/shell/plugins/lock/LockGlance.qml
+@@ -399,19 +399,37 @@ Item {
+         width: Math.min(Style.space(380), parent.width - Style.space(32))
+         spacing: 0
+ 
+-        Text {
+-          id: timeLabel
+-          objectName: "lockGlanceTime"
++        Item {
++          id: timeLabelBox
+           width: parent.width
+-          horizontalAlignment: Text.AlignHCenter
+-          textFormat: Text.PlainText
+-          text: Glance.glanceTime(clock.date, glance.twelveHour)
+-          color: Commons.Color.lock.text
+-          font.family: Style.font.family
+-          font.weight: Font.Light
+-          font.pixelSize: Math.round(Style.font.displayLarge * 3.7)
+-          fontSizeMode: Text.HorizontalFit
+-          minimumPixelSize: Style.font.display
++          height: timeLabel.height
++
++          // Subtle contrast scrim keeps clock digits legible over bright
++          // wallpaper emblems on both software and GPU renderers.
++          Rectangle {
++            objectName: "lockGlanceTimeScrim"
++            visible: timeLabel.paintedWidth > 0
++            anchors.centerIn: timeLabel
++            width: Math.min(parent.width, timeLabel.paintedWidth + Style.space(36))
++            height: timeLabel.paintedHeight + Style.space(12)
++            radius: Style.space(28)
++            color: Qt.rgba(0, 0, 0, 0.34)
++          }
++
++          Text {
++            id: timeLabel
++            objectName: "lockGlanceTime"
++            width: parent.width
++            horizontalAlignment: Text.AlignHCenter
++            textFormat: Text.PlainText
++            text: Glance.glanceTime(clock.date, glance.twelveHour)
++            color: Commons.Color.lock.text
++            font.family: Style.font.family
++            font.weight: Font.Light
++            font.pixelSize: Math.round(Style.font.displayLarge * 3.7)
++            fontSizeMode: Text.HorizontalFit
++            minimumPixelSize: Style.font.display
++          }
+         }
+ 
+         Text {
+diff --git i/shell/plugins/lock/Service.qml w/shell/plugins/lock/Service.qml
+index e70a6ce..41c0f50 100644
+--- i/shell/plugins/lock/Service.qml
++++ w/shell/plugins/lock/Service.qml
+@@ -1,5 +1,6 @@
+ import QtQuick
+ import Quickshell
++import Quickshell.Hyprland
+ import Quickshell.Io
+ import Quickshell.Services.Pam
+ import Quickshell.Wayland
+@@ -271,6 +272,28 @@ Item {
+     nudgeFingerprint()
+   }
+ 
++  // Reconcile stale displayDark if Hyprland turns DPMS on externally
++  // without going through `omarchy-shell lock wake`. Never invokes
++  // wakeProcess, so it cannot create a dpms>>1 feedback loop.
++  function reconcileDisplayLit() {
++    if (!displayDark || !currentlyLocked()) return
++    displayDark = false
++    wakeSerial += 1
++    if (lockRequested) armBlankTimer()
++    resumeFingerprint()
++  }
++
++  Connections {
++    target: Hyprland
++    function onRawEvent(event) {
++      if (!root.currentlyLocked() || !root.displayDark) return
++      var data = String(event.data || "")
++      var lit = (event.name === "dpms" && data === "1") ||
++        (event.name === "dpmsv2" && data.split(",").pop() === "1")
++      if (lit) root.reconcileDisplayLit()
++    }
++  }
++
+   // Asked for again every second while a call rings. The hold ends by itself, so
+   // a call card that dies can't leave the reader off; the password always works.
+   function holdFingerprint() {
+@@ -991,6 +1014,9 @@ Item {
+         fingerprint: root.fingerprintConfigured,
+         fingerprintUnavailable: root.fingerprintUnavailable,
+         authenticating: root.authenticating,
++        displayDark: root.displayDark,
++        wakeSerial: root.wakeSerial,
++        blankSerial: root.blankSerial,
+         lastEvent: root.lastEvent,
+         lastEventAt: root.lastEventAt
+       })
