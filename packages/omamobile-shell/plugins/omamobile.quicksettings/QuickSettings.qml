@@ -121,11 +121,24 @@ Item {
   }
 
   onOpenRefreshMovingChanged: resumeOpenRefresh()
-  onOpenedChanged: { if (!opened) cancelOpenRefresh() }
+  onOpenedChanged: { connectingReads = 0; if (!opened) cancelOpenRefresh() }
   Timer {
     id: openRefreshTimer
     interval: 48
     onTriggered: root.runOpenRefresh()
+  }
+
+  // "Connecting" on the Mobile data tile ends by itself, so read again while
+  // it shows. The sheet stays open when the screen goes off: give up after
+  // 20 reads, about a minute, until it is opened again.
+  readonly property bool dataConnecting: probed.data === "on" && probed.data_status === "Connecting"
+  property int connectingReads: 0
+  onDataConnectingChanged: connectingReads = 0
+  Timer {
+    interval: 3000
+    repeat: true
+    running: root.opened && !root.openRefreshMoving && root.dataConnecting && root.connectingReads < 20
+    onTriggered: { root.connectingReads++; if (!probeProc.running) root.refreshProbe() }
   }
 
   // Host-initiated close (`shell hide`).
@@ -392,8 +405,12 @@ Item {
     return decodeURIComponent(String(Qt.resolvedUrl(name)).replace(/^file:\/\//, ""))
   }
 
+  // A read already running may have looked before the change this one is
+  // for: read once more after it, and keep the taps until then.
+  property bool probeAgain: false
   function refreshProbe() {
-    if (!probeProc.running) probeProc.running = true
+    if (probeProc.running) probeAgain = true
+    else probeProc.running = true
   }
 
   function probedOn(id, key) {
@@ -437,9 +454,10 @@ Item {
       waitForEnd: true
       onStreamFinished: {
         root.probed = TilesModel.parseProbe(text)
-        if (root.actionQueue.length === 0 && !actionProc.running) root.optimistic = ({})
+        if (!root.probeAgain && !probeLater.running && root.actionQueue.length === 0 && !actionProc.running) root.optimistic = ({})
       }
     }
+    onExited: if (root.probeAgain) { root.probeAgain = false; running = true }
   }
 
   Process {
@@ -451,7 +469,7 @@ Item {
   Timer {
     id: probeLater
     interval: 1500
-    onTriggered: { root.optimistic = ({}); root.refreshProbe() }
+    onTriggered: root.refreshProbe()
   }
 
   // Airplane mode: Wi-Fi, Bluetooth and WWAN rfkill switches together.
@@ -652,8 +670,15 @@ Item {
   }
 
 
+  Loader {
+    id: wakeLink
+    source: Qt.resolvedUrl("../omamobile.bar/WakeLinkClient.qml")
+  }
+
   SystemClock {
     id: clock
+    objectName: "quickSettingsClock"
+    enabled: root.opened && !(wakeLink.item && wakeLink.item.waking)
     precision: SystemClock.Minutes
   }
 
@@ -718,6 +743,28 @@ Item {
     id: recordPanelItem
     onBackRequested: root.backToSheet(recordPanelItem)
     onStartRequested: function(audio) { screenRecord.start(audio) }
+  }
+
+  // The Wi-Fi and Bluetooth pages scan while they are open, and a lock (the
+  // power key, idle) doesn't close them. The lock service isn't one a
+  // third-party plugin can bind to, so its state is asked while one is open.
+  Process {
+    id: pageLockCheck
+    command: ["omarchy-shell", "lock", "isLocked"]
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (String(line).trim() !== "true") return
+        wifiPicker.close()
+        bluetoothPanelItem.close()
+      }
+    }
+  }
+  Timer {
+    id: pageLockTimer
+    interval: 5000
+    repeat: true
+    running: wifiPicker.opened || bluetoothPanelItem.opened
+    onTriggered: if (!pageLockCheck.running) pageLockCheck.running = true
   }
 
   // A page's back glyph: close it and bring the sheet back.
@@ -1142,7 +1189,9 @@ Item {
 
   Process {
     id: locationRead
-    command: ["omamobile-gnss", "status", "--json"]
+    // Look on PATH first: without omamobile-gnss, starting it would log a
+    // missing-binary warning at every opening of the shade.
+    command: ["sh", "-c", "command -v omamobile-gnss >/dev/null 2>&1 || exit 127; exec omamobile-gnss status --json"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -1331,9 +1380,12 @@ Item {
 
   // ---------------------------------------------------------------- brightness
 
-  // The panel backlight through brightnessctl's backlight class, the device
-  // a phone actually has. No backlight (a desktop with only external
-  // monitors) leaves the row dimmed.
+  // The panel backlight through omarchy-hw-display (the device the shell names
+  // for this phone), the same resolution omamobile-settings' display.sh uses,
+  // falling back to brightnessctl's backlight class. On the Mi 8 the class
+  // alone can pick the WLED, which drives nothing, instead of the DCS panel
+  // backlight; the named device dims the panel. No backlight (a desktop with
+  // only external monitors) leaves the row dimmed.
   QtObject {
     id: brightness
 
@@ -1353,7 +1405,7 @@ Item {
 
     function flush() {
       if (pendingPercent < 0) return
-      brightnessWrite.command = ["brightnessctl", "--class=backlight", "--quiet", "set", pendingPercent + "%"]
+      brightnessWrite.command = ["sh", "-c", "dev=$(omarchy-hw-display 2>/dev/null || true); if [ -n \"$dev\" ]; then exec brightnessctl -d \"$dev\" --quiet set \"$1%\"; else exec brightnessctl --class=backlight --quiet set \"$1%\"; fi", "sh", pendingPercent + ""]
       pendingPercent = -1
       brightnessWrite.running = true
     }
@@ -1361,7 +1413,7 @@ Item {
 
   Process {
     id: brightnessRead
-    command: ["brightnessctl", "--class=backlight", "--machine-readable", "info"]
+    command: ["sh", "-c", "dev=$(omarchy-hw-display 2>/dev/null || true); if [ -n \"$dev\" ]; then exec brightnessctl -d \"$dev\" --machine-readable info; else exec brightnessctl --class=backlight --machine-readable info; fi"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -1427,7 +1479,7 @@ Item {
   // 0 = tucked above the screen, 1 = fully down. Driving the window's
   // visibility from this lets the sheet finish sliding up before it unmaps.
   property real reveal: opened ? 1 : 0
-  Behavior on reveal { NumberAnimation { id: revealAnimation; duration: 220; easing.type: Easing.OutCubic } }
+  Behavior on reveal { NumberAnimation { id: revealAnimation; duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
   readonly property color foreground: Commons.Color.popups.text
   readonly property int pad: Style.spacing.panelPadding
@@ -1777,9 +1829,9 @@ Item {
                   model: editModel
                   property int dragIndex: -1
 
-                  move: Transition { NumberAnimation { properties: "x,y"; duration: 140; easing.type: Easing.OutCubic } }
-                  moveDisplaced: Transition { NumberAnimation { properties: "x,y"; duration: 140; easing.type: Easing.OutCubic } }
-                  removeDisplaced: Transition { NumberAnimation { properties: "x,y"; duration: 140 } }
+                  move: Transition { NumberAnimation { properties: "x,y"; duration: Style.duration(140); easing.type: Easing.OutCubic } }
+                  moveDisplaced: Transition { NumberAnimation { properties: "x,y"; duration: Style.duration(140); easing.type: Easing.OutCubic } }
+                  removeDisplaced: Transition { NumberAnimation { properties: "x,y"; duration: Style.duration(140) } }
 
                   delegate: Item {
                     width: editGrid.cellWidth

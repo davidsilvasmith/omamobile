@@ -11,8 +11,10 @@ QtObject {
     property int body: 14
     property int subtitle: 16
     property int title: 18
+    property int heading: 20
     property int iconLarge: 18
     property int display: 28
+    property int displayLarge: 36
   }
   property QtObject spacing: QtObject {
     property int xxs: 2
@@ -27,6 +29,8 @@ QtObject {
   }
   property int normalBorderWidth: 1
   property color normalFill: "transparent"
+  property bool reduceMotion: false
+  function duration(ms) { return reduceMotion ? 0 : ms }
   function space(px) { return Math.round(px) }
   function pressedFillFor(foreground, accent, urgent) { return Qt.rgba(1, 1, 1, 0.2) }
   function normalFillFor(foreground, accent, urgent) { return Qt.rgba(1, 1, 1, 0.04) }

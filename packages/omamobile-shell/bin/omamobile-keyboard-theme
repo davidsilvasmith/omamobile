@@ -280,6 +280,10 @@ def restart_squeekboard():
         ["systemctl", "--user", "is-active", "-q", "mobi.phosh.OSK.service"],
         capture_output=True,
     ).returncode == 0:
+        # A restart counts against the unit's start limit (5 in 10 s): clear it,
+        # or a few quick theme changes leave the phone without a keyboard.
+        subprocess.run(["systemctl", "--user", "reset-failed", "mobi.phosh.OSK.service"],
+                       capture_output=True)
         subprocess.run(["systemctl", "--user", "restart", "mobi.phosh.OSK.service"],
                        capture_output=True)
         return True

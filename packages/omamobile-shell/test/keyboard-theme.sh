@@ -98,7 +98,7 @@ touch "$t/running"
 printf '#!/bin/bash\necho "systemctl $*" >>%s/calls\n' "$t" >"$F/systemctl"; chmod +x "$F/systemctl"
 sed -i 's/^accent = .*/accent = "#112233"/' "$theme/colors.toml"
 run --restart
-[[ $(cat "$t/calls") == $'systemctl --user is-active -q mobi.phosh.OSK.service\nsystemctl --user restart mobi.phosh.OSK.service' ]] \
+[[ $(cat "$t/calls") == $'systemctl --user is-active -q mobi.phosh.OSK.service\nsystemctl --user reset-failed mobi.phosh.OSK.service\nsystemctl --user restart mobi.phosh.OSK.service' ]] \
   || fail "with mobi.phosh.OSK.service active, theme restart restarts the unit"
 printf '#!/bin/bash\nif [[ $2 == is-active ]]; then echo inactive; exit 3; fi\nexit 1\n' >"$F/systemctl"
 chmod +x "$F/systemctl"
