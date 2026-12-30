@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# Clipboard: stop permanent 1 Hz wl-paste respawn loop when wl-clipboard
+# (wl-paste) is not installed (ENOENT / exit 127 or 126), and replace fixed
+# 1000 ms restart with bounded exponential backoff (1s->2s->5s->15s->60s,
+# reset after >=10s healthy uptime) for transient watcher exits.
+#
+# Against Omarchy 4.5.0 (4.5.0-3).
+
+diff --git i/shell/plugins/clipboard/Clipboard.qml w/shell/plugins/clipboard/Clipboard.qml
+index bb2b4c0..24add17 100644
+--- i/shell/plugins/clipboard/Clipboard.qml
++++ w/shell/plugins/clipboard/Clipboard.qml
+@@ -246,6 +246,43 @@ Item {
+     Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-clipboard-open", "--history-index", String(row.historyIndex)])
+   }
+ 
++  property bool clipboardWatchDisabled: false
++  property int watchBackoffStep: 0
++  property double textWatchStartedAtMs: 0
++  property double imageWatchStartedAtMs: 0
++  readonly property var watchBackoffMs: [1000, 2000, 5000, 15000, 60000]
++
++  function startClipboardWatchers() {
++    if (clipboardWatchDisabled) return
++    var now = Date.now()
++    if (!textWatchProc.running) {
++      textWatchStartedAtMs = now
++      textWatchProc.running = true
++    }
++    if (!imageWatchProc.running) {
++      imageWatchStartedAtMs = now
++      imageWatchProc.running = true
++    }
++  }
++
++  function handleWatchExited(exitCode, startedAtMs) {
++    if (exitCode === 127 || exitCode === 126) {
++      clipboardWatchDisabled = true
++      watchRestartTimer.stop()
++      return
++    }
++    if (clipboardWatchDisabled) return
++    if (startedAtMs > 0 && Date.now() - startedAtMs >= 10000) {
++      watchBackoffStep = 0
++    }
++    if (!watchRestartTimer.running) {
++      var idx = Math.min(watchBackoffStep, watchBackoffMs.length - 1)
++      watchRestartTimer.interval = watchBackoffMs[idx]
++      watchBackoffStep = Math.min(watchBackoffStep + 1, watchBackoffMs.length - 1)
++      watchRestartTimer.start()
++    }
++  }
++
+   Component.onCompleted: initProc.running = true
+ 
+   ListModel { id: displayModel }
+@@ -271,11 +308,15 @@ Item {
+   // the shell exits, however it exits, so no further lifecycle management.
+   Process {
+     id: initProc
+-    command: ["pkill", "-f", "wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh"]
+-    onExited: {
++    command: ["sh", "-c", "command -v wl-paste >/dev/null 2>&1 || exit 127; pkill -f 'wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh' >/dev/null 2>&1 || true"]
++    onExited: function(exitCode) {
++      if (exitCode === 127 || exitCode === 126) {
++        root.clipboardWatchDisabled = true
++        watchRestartTimer.stop()
++        return
++      }
+       currentProc.running = true
+-      textWatchProc.running = true
+-      imageWatchProc.running = true
++      root.startClipboardWatchers()
+     }
+   }
+ 
+@@ -291,7 +332,7 @@ Item {
+   Process {
+     id: textWatchProc
+     command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", root.captureScript, "text"]
+-    onExited: watchRestartTimer.restart()
++    onExited: function(exitCode) { root.handleWatchExited(exitCode, root.textWatchStartedAtMs) }
+     stdout: SplitParser {
+       onRead: function(data) { root.addClipboardJson(data) }
+     }
+@@ -300,7 +341,7 @@ Item {
+   Process {
+     id: imageWatchProc
+     command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "image/png", "--watch", root.captureScript, "image/png"]
+-    onExited: watchRestartTimer.restart()
++    onExited: function(exitCode) { root.handleWatchExited(exitCode, root.imageWatchStartedAtMs) }
+     stdout: SplitParser {
+       onRead: function(data) { root.addClipboardJson(data) }
+     }
+@@ -308,15 +349,13 @@ Item {
+ 
+   // A watcher that dies takes clipboard history with it, silently: copying still
+   // works, the picker still opens, and the old entries are all still there, so
+-  // nothing recorded until the next shell reload. Bring it back instead.
++  // nothing recorded until the next shell reload. Bring it back with bounded
++  // backoff, unless wl-paste is absent (exit 127/126).
+   Timer {
+     id: watchRestartTimer
+     interval: 1000
+     repeat: false
+-    onTriggered: {
+-      if (!textWatchProc.running) textWatchProc.running = true
+-      if (!imageWatchProc.running) imageWatchProc.running = true
+-    }
++    onTriggered: root.startClipboardWatchers()
+   }
+ 
+   OverlayWindow {
