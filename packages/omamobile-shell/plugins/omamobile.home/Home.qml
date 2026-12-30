@@ -311,6 +311,11 @@ Item {
     var next = Object.assign({}, guardLoading); next[widgetId] = hash
     guardLoading = next; guardWrite()
   }
+  // The user wants a widget that was held back to run again.
+  function guardRetry(widgetId) {
+    var next = Object.assign({}, guardCrashed); delete next[widgetId]
+    guardCrashed = next; guardWrite()
+  }
   // `ran`: the widget has now run cleanly, so an older crash of it is forgotten.
   function guardEnd(widgetId, ran) {
     var crashed = ran && (widgetId in guardCrashed)
@@ -483,7 +488,7 @@ Item {
   readonly property var viewLayout: landscape
     ? HomeModel.transposeLayout(layout, userCatalog, { portrait: [owlShortSide, owlPortraitPagerHeight], landscape: [owlPageWidth, owlPagerHeight] })
     : layout
-  onLandscapeChanged: if (landscape && editing) setEditing(false)
+  onLandscapeChanged: if (landscape && editing) leaveEditing()
 
   // What each OWL widget compiles to, its sizes and what it may do.
   readonly property var owlInfo: {
@@ -558,6 +563,7 @@ Item {
     const spec = HomeModel.widgetSpec(type, null)
     if (spec) info.name = spec.name
     info.text = text
+    info.hash = String(Qt.md5(text))
     owlBuiltinCache[type] = info
     return info
   }
@@ -586,10 +592,12 @@ Item {
     if (HomeModel.isOwlType(widgetId)) {
       const bi = owlBuiltinInfo(widgetId)
       const ba = owlApprovals[widgetId] || null
-      const record = { id: widgetId, status: bi.text ? "ok" : "error", errors: bi.text ? [] : [bi.error], hash: "builtin",
+      const record = { id: widgetId, status: bi.text ? "ok" : "error", errors: bi.text ? [] : [bi.error], hash: bi.hash,
                        kind: "owl", owl: { text: bi.text } }
       // Built-ins are always on: they are the home screen's own widgets.
-      const bc = OwlCatalog.cardState(true, true, record, bi, ba, guardCrashed[widgetId] === "builtin" ? "builtin" : "")
+      const bc = OwlCatalog.cardState(true, true, record, bi, ba, guardCrashed[widgetId])
+      // Nothing of the user's to edit, so a tap runs it again.
+      if (bc.crashed) bc.message = "This widget was starting when the shell stopped, so it's off."
       bc.record = record
       bc.info = bi
       bc.approval = ba
@@ -628,9 +636,23 @@ Item {
       }
     }
   }
-  // The app drawer covers it once fully open (its surface is always mapped,
-  // so it has no openlayer event to go by; drawerProgress below).
+  Loader {
+    id: wakeLink
+    source: Qt.resolvedUrl("../omamobile.bar/WakeLinkClient.qml")
+  }
+  readonly property bool wakeWaking: !!(wakeLink.item && wakeLink.item.waking)
+  Connections {
+    target: wakeLink.item
+    function onWakingChanged() {
+      if (wakeLink.item && wakeLink.item.waking) blPower.reload()
+    }
+  }
+
+  // The app drawer covers it once fully open (on GPU backends its surface
+  // stays mapped, while under software rendering it maps on warm/gesture;
+  // either way it has no openlayer event to go by; drawerProgress below).
   readonly property bool homeShown: HomeModel.homeShown(owlPanelOff, appOnScreen, coveringLayers) && drawerProgress < 1
+  onHomeShownChanged: if (softwareRender && homeShown) refreshWallpaper()
   readonly property bool owlPaused: !homeShown
   // The app drawer (omamobile.launcher's root, through its DrawerLink.js,
   // which DrawerLinkClient.qml beside it imports), for the swipe up and for
@@ -692,6 +714,23 @@ Item {
     return !!found && pageShown(found.page)
   }
 
+  readonly property bool softwareRender: Quickshell.env("QT_QUICK_BACKEND") === "software"
+  property string wallpaperPath: wallpaperLink
+  readonly property string wallpaperLink: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy/current/background"
+  function refreshWallpaper() { if (softwareRender && !wallpaperProc.running) wallpaperProc.running = true }
+  Process {
+    id: wallpaperProc
+    command: ["readlink", "-f", root.wallpaperLink]
+    running: root.softwareRender
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var resolved = String(text || "").trim()
+        root.wallpaperPath = /\.(mp4|webm|mkv|mov|avi|m4v|gif)$/i.test(resolved) ? "" : resolved
+      }
+    }
+  }
+
   // The palette OWL names resolve to: the Omarchy theme, with the names that
   // must read on our card taken from the shell (plan §4.1).
   property var owlThemeColors: ({})
@@ -700,7 +739,10 @@ Item {
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: root.owlThemeColors = OwlPhone.parseColorsToml(text())
+    onLoaded: {
+      root.owlThemeColors = OwlPhone.parseColorsToml(text())
+      if (root.softwareRender) root.refreshWallpaper()
+    }
   }
   function argbOf(c) {
     return ((Math.round(c.a * 255) << 24) | (Math.round(c.r * 255) << 16) | (Math.round(c.g * 255) << 8) | Math.round(c.b * 255)) >>> 0
@@ -722,7 +764,9 @@ Item {
   // Not readonly: the offscreen renders (test/home-render.qml) put a host
   // that answers from fixtures in its place, so no widget runs a command.
   property var owlHost: owlHostObject
-  Owl.OwlScheduler { id: owlSchedulerObject; paused: root.owlPaused }
+  // Under software rendering, off panel -> no clock at all (OwlScheduler.stopped);
+  // GPU backends keep main's paused-only behavior.
+  Owl.OwlScheduler { id: owlSchedulerObject; paused: root.owlPaused; stopped: root.softwareRender && root.owlPanelOff }
   readonly property var owlScheduler: owlSchedulerObject
 
   // ---------- the Store tab (omamobile-owl-widgets, plan §5.1)
@@ -977,6 +1021,13 @@ Item {
     if (!editing) { sheet = ""; settingsId = "" }
   }
 
+  // Edit mode ended from outside (Home, a turn of the phone, the host): a
+  // widget's settings with unsaved edits stay open.
+  function leaveEditing() {
+    if (homeSheets.settingsUnsaved) editing = false
+    else setEditing(false)
+  }
+
   function requestEdit() {
     if (!longPressAllowed()) return "busy"
     if (landscape) { flash("Turn the phone upright to edit"); return "landscape" }
@@ -1103,12 +1154,17 @@ Item {
     })
   }
 
-  function close() { setEditing(false) }
+  function close() { leaveEditing() }
 
   // `shell call omamobile.home <method> <arg>`:
-  function goHome() { setEditing(false); goToPage(layout.home, true); return String(layout.home) }
+  function goHome() {
+    leaveEditing()
+    if (homeSheets.settingsUnsaved) homeSheets.askDiscard()
+    goToPage(layout.home, true)
+    return String(layout.home)
+  }
   function page(n) { goToPage(Number(n), true); return String(currentPage) }
-  function edit(on) { return String(on) === "off" || String(on) === "false" ? (setEditing(false), "done") : requestEdit() }
+  function edit(on) { return String(on) === "off" || String(on) === "false" ? (leaveEditing(), "done") : requestEdit() }
   function addApp(appId) { return addAppHere(String(appId || "")) }
   function addWidget(type) {
     var t = String(type)
@@ -1171,7 +1227,11 @@ Item {
     anchors { top: true; bottom: true; left: true; right: true }
     // Normal: between the bar and the dock, which reserve their space.
     exclusionMode: ExclusionMode.Normal
-    color: "transparent"
+    // Under QT_QUICK_BACKEND=software, a full-output PanelWindow created with
+    // alpha < 1 allocates an ARGB32 Wayland SHM buffer and triggers a ~4.5 Hz
+    // repaint loop; keep the surface opaque from creation and draw the still
+    // wallpaper directly behind the home items. GPU backends keep transparent.
+    color: root.softwareRender ? Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 1) : "transparent"
     WlrLayershell.namespace: "omamobile-home"
     // Bottom: above the wallpaper, below every window.
     WlrLayershell.layer: WlrLayer.Bottom
@@ -1184,6 +1244,22 @@ Item {
     // the Pixel 7 Pro); coming back from an app re-mapped the dock and hid
     // it. Nothing here draws or takes touches below dockInset anyway.
     mask: Region { item: touchArea }
+
+    Image {
+      id: homeWallpaper
+      visible: root.softwareRender
+      x: 0
+      y: surface.screen && surface.screen.height ? -(surface.screen.height - surface.height) : 0
+      width: parent.width
+      height: surface.screen && surface.screen.height ? surface.screen.height : parent.height
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
+      cache: false
+      sourceSize.width: width > 0 && surface.screen && surface.screen.devicePixelRatio ? Math.ceil(width * surface.screen.devicePixelRatio) : 0
+      sourceSize.height: height > 0 && surface.screen && surface.screen.devicePixelRatio ? Math.ceil(height * surface.screen.devicePixelRatio) : 0
+      source: root.softwareRender && root.wallpaperPath ? ("file://" + root.wallpaperPath) : ""
+      z: -1
+    }
 
     Item {
       id: touchArea
@@ -1481,8 +1557,12 @@ Item {
       border.color: Commons.Color.accent
     }
 
+    // By what the cells are, not by the items: a turn makes a new array of
+    // items, several times over as the width and the height change, and each
+    // one built every tile and widget again, the icons loading anew.
+    readonly property string cellKeys: HomeModel.cellKeys(items)
     Repeater {
-      model: page.items
+      model: page.cellKeys === "" ? [] : page.cellKeys.split("\n")
       delegate: Cell { owner: page }
     }
   }
@@ -1492,8 +1572,17 @@ Item {
   component Cell: Item {
     id: cell
 
-    required property var modelData
+    required property int index
     property var owner: null
+    // The page's item in this cell's place. When the items themselves
+    // change, the cell keeps its last one until the Repeater drops it.
+    readonly property var held: ({ key: null, item: null })
+    readonly property var modelData: {
+      var item = owner.items[index]
+      var key = item ? HomeModel.cellKeys([item]) : null
+      if (item && (held.key === null || held.key === key)) { held.key = key; held.item = item }
+      return held.item
+    }
     readonly property bool isWidget: modelData.kind === "widget"
 
     property real dragX: 0
@@ -1562,8 +1651,10 @@ Item {
         item.home = root
         item.entry = Qt.binding(function() { return cell.modelData })
         item.editing = Qt.binding(function() { return root.editing })
-        // Widgets stop their timers while nobody can see them.
-        if ("shown" in item) item.shown = Qt.binding(function() { return cell.shown })
+        // Widgets stop their timers while nobody can see them, and pulse off
+        // on logind wake so SystemClock re-reads wall time without dropping
+        // Home's Back handler or pausing Owl.
+        if ("shown" in item) item.shown = Qt.binding(function() { return cell.shown && !root.wakeWaking })
       }
     }
 
