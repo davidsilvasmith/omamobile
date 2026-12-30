@@ -29,8 +29,35 @@ RAM-root findings remain separately labelled below and in the subsystem plans.
   service only after it had armed, so a pre-arm capture is still required.
 - `[V]` The paired storage checks around the qualifying runs kept 38 Slot-A
   partitions, 13 calibration/NV partitions and `super` at zero writes. This is
-  a development install on `userdata`, not released install support. The
-  upstream UFS support and read-only guards remain under review in
+  a development install on `userdata`, not released install support, and it
+  ran **before Gate U4 in [`UFS-PLAN.md`](UFS-PLAN.md) was cleared**:
+  - **Tool and allowlist:** Staged and dry-run locally with our persistent
+    Slot-B staging/install helper (verify-only and dry-run both exited `0`),
+    then flashed via Fastboot (`18d1:4ee0`, verified `product=kodiak`,
+    `unlocked=yes`, `current-slot=b`, `userdata=0x52e815000` / `22,255,063,040`
+    bytes) using the 6-partition allowlist `{boot_b, init_boot_b,
+    vendor_boot_b, vendor_kernel_boot_b, dtbo_b, userdata}`.
+  - **Backups taken first:** Existing read-only backups on disk preceded the
+    write (`kodiak-d1`, 22 files; `kodiak-slotb-ro-c239-20261213`, 15 files;
+    both include `SHA256SUMS`).
+  - **Who approved it:** The phone owner (`davidsilvasmith`) gave owner
+    authorization on 2026-12-13 (initial persistent `userdata` + Slot-B
+    install) and 2026-12-16 (rebuilt persistent install with `ufw` and USB
+    fixes). That was owner authorization, not Gate U4 maintainer clearance.
+  - **Return to stock on Slot A:** All 38 Slot-A partitions (`boot_a` through
+    `dtbo_a`, `super`, etc.) were never written. Returning to stock requires
+    `fastboot --set-active=a` (or ABL slot-retry fallback to Slot A) and
+    declining any stock-recovery factory-reset prompt. Slot-B rollback does
+    not restore Android's previous `userdata` contents.
+  - **Was Slot B marked successful?** No as of the 2026-12-26 `#14d` snapshot
+    in this section (`devinfo` v3.19 had only been read read-only). Note for
+    the record as of 2026-12-30: a later owner-authorized local dev step on
+    2026-12-28 (re-applied 2026-12-30 after a Slot-B/`userdata` reinstall) set
+    bit 1 (`slot-successful:b=yes`) via a single-byte write to `/dev/sdd1`
+    (`devinfo` v3.19 offset `0x35`, `0x04 -> 0x06`, with an on-device 128-byte
+    backup and `sdd`/`sdd1` restored `ro=1`). Further writes to `userdata` or
+    Slot B are held pending Gate U4 agreement.
+  The upstream UFS support and read-only guards remain under review in
   [linux-omamobile#398](https://github.com/omamobile/linux-omamobile/pull/398).
 
 ### Display, GPU, input and sessions
@@ -44,13 +71,18 @@ RAM-root findings remain separately labelled below and in the subsystem plans.
   Sway documentation PR [omamobile#1318](https://github.com/omamobile/omamobile/pull/1318)
   remains open and was not changed here.
 - `[V]` The development PowerVR stack rendered the native session and survived
-  the checked suspend/wake paths without a recorded PVR/DRM fault. This is
-  local test-image evidence, not released GPU support or broad application
-  compatibility.
+  the checked suspend/wake paths without a recorded PVR/DRM fault. The stack
+  consisted of a development out-of-tree `powervr.ko` kernel module
+  (Imagination Volcanic/DXT-48-1536, derived from `linux-omamobile` PowerVR
+  work such as [linux-omamobile#416](https://github.com/omamobile/linux-omamobile/pull/416)
+  plus local development patches) and development Mesa FreePVR userspace
+  (`freesilicon/mesa` `feat/pvr-volcanic-dxt-48-1536`, `libvulkan_powervr_mesa.so`
+  via Zink/EGL). This is local test-image evidence, not released GPU support or
+  broad application compatibility.
 - `[V]` Basic physical touch and the hardware buttons have been used in the
   native session. Touch survives the checked sleep path, but broad gesture,
-  edge and application coverage is incomplete; the SPI sleep fix remains open
-  as [linux-omamobile#391](https://github.com/omamobile/linux-omamobile/pull/391).
+  edge and application coverage is incomplete; the SPI sleep fix merged in
+  [linux-omamobile#391](https://github.com/omamobile/linux-omamobile/pull/391).
 
 ### USB, connectivity and power hardware
 
@@ -99,13 +131,21 @@ RAM-root findings remain separately labelled below and in the subsystem plans.
 
 ### Suspend and measured power limits
 
-- `[V]` Five deep-suspend probes passed on the earlier `#13` development kernel
-  built from local commit `2733c2f5e4b6` with upstream commit
-  `beeec0404622`. On `#14d`, natural idle blanking worked and one detached
-  114.56-second deep suspend woke by the DA9188 RTC with Wi-Fi reconnected and
-  Bluetooth powered. The contemporaneous read-only provenance for that one
-  `#14d` suspend run was incomplete, so it is functional suspend evidence, not
-  a complete storage-qualification run. The relevant watchdog and RTC changes
+- `[V]` Five `deep`-suspend probes were recorded on the earlier `#13`
+  development kernel built from local commit `2733c2f5e4b6` with upstream
+  commit `beeec0404622` (alongside one 35-second `s2idle` probe; raw
+  `/sys/power/mem_sleep` output from `#13` was not re-read for this update). On
+  `#14d`, natural idle blanking worked and one detached 114.56-second sleep
+  (2026-12-27 03:47–03:49 UTC) genuinely ran in **`deep` mode**:
+  `/sys/power/mem_sleep` read `s2idle [deep]` (via systemd `SuspendState=mem`
+  and `MemorySleepMode=deep`), and `dmesg` logged `PM: suspend entry (deep)`
+  through `PM: suspend exit` (DA9188 RTC wake IRQ 56,
+  `suspend_stats/success=1`, `fail=0`, Wi-Fi reconnected, Bluetooth powered).
+  That ran `deep` before `SUSPEND-PLAN.md` cleared a `deep` step; further
+  `deep` suspend runs are held pending agreement on an attended step and
+  recovery plan. The contemporaneous read-only provenance for that one `#14d`
+  suspend run was incomplete, so it is functional suspend evidence, not a
+  complete storage-qualification run. The relevant watchdog and RTC changes
   remain open in [linux-omamobile#392](https://github.com/omamobile/linux-omamobile/pull/392)
   and [#363](https://github.com/omamobile/linux-omamobile/pull/363).
 - `[V]` A low-write sampler recorded 576 consecutive one-minute samples over
@@ -117,9 +157,25 @@ RAM-root findings remain separately labelled below and in the subsystem plans.
 
 ### Still unresolved
 
-- `[V]` A restricted RF-off probe detected the eSIM path without enabling the
-  radio. Cellular registration, calls, texts, mobile data and emergency calls
-  do not work and were not claimed by that probe.
+- `[V]` Restricted RF-off probes detected the eSIM path without enabling the
+  radio. Each probe loaded a runtime modem kernel module with a minimal modem
+  overlay, started a local RFS responder, and sent only RF-off MIPC requests:
+  the 2026-12-25/26 probe sent `0x0549` (`SIM_SET_SIM_POWER`) plus
+  `0x053B`/`0x0585` status reads (zero AT/`0x0003`, zero `CFUN=1`, zero
+  `0x0403`); the 2026-12-27 04:09 UTC three-arm discriminator tested `CFUN=4`
+  on `sim_ps_id=0x02`, `0x0549` on `0x01`, and per-slot `0x0307` plus `CFUN=4`
+  on `0x01` (zero APDUs, zero `CFUN=1`, zero `0x0403`).
+  - **NV read-only check first:** Yes — paired `T0 -> T1` storage-guard checks
+    verified all 38 Slot-A and 13 NV/calibration partitions `ro=1` with zero
+    writes (and `super` `ro=1`, `write_ios=0`) for the 2026-12-25/26 probe and
+    all three 2026-12-27 arms.
+  - **Backup checksum check first:** No explicit `sha256sum -c` verification
+    of the host backup manifests appears in those probe logs; only a pre/post
+    host file-hash equality check confirmed the backup directories
+    (`kodiak-d1`, `kodiak-slotb-ro-c239-20261213`, including their
+    `SHA256SUMS` files) stayed unchanged during the run.
+  Cellular registration, calls, texts, mobile data and emergency calls do not
+  work and were not claimed by these probes.
 - `[U]` Camera capture and fingerprint enrollment/unlock have not been
   demonstrated on this development build. They remain `no` in the device
   matrix. No result above is a claim of released or default-on support.
