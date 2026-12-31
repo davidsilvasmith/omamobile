@@ -803,13 +803,13 @@ if command -v node >/dev/null; then
 fi
 pass "home screen wiring"
 
-# Landscape (TOUCH-PLAN 2.4, #85): a page wider than tall shows the layout
+# Landscape (TOUCH-PLAN 2.4, #85): a screen wider than tall shows the layout
 # turned on its side (HomeModel.transposeLayout, tested in test/home-model.js),
 # derived for the view and never saved; the OWL dp comes from the screen's
 # shorter side, the catalog keeps the portrait cell height, and edit mode
 # waits for portrait. test/home-render draws it in the OWL container.
 home=plugins/omamobile.home/Home.qml
-grep -c 'readonly property bool landscape: owlPageWidth > owlPagerHeight' "$home" >/dev/null || fail "the home knows a page wider than tall"
+grep -c '? screenInfo.width > screenInfo.height : owlPageWidth > owlPagerHeight' "$home" >/dev/null || fail "the home knows a screen wider than tall, whatever the keyboard leaves of the page (#1753)"
 grep -c 'HomeModel.transposeLayout(layout, userCatalog, { portrait: \[owlShortSide, owlPortraitPagerHeight\], landscape: \[owlPageWidth, owlPagerHeight\] })' "$home" >/dev/null \
   || fail "the landscape view turns the layout with the pages' sizes"
 grep -c 'OwlPhone.dpFor(landscape ? owlShortSide : owlPageWidth)' "$home" >/dev/null || fail "the OWL dp comes from the shorter side"

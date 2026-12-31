@@ -478,13 +478,17 @@ Item {
 
   // ---------------------------------------------------------------- landscape (TOUCH-PLAN 2.4)
 
-  // A page wider than tall (the phone on its side, Hyprland transform 1 or
+  // A screen wider than tall (the phone on its side, Hyprland transform 1 or
   // 3) shows the layout turned with it: columns and rows swap, and each
   // item's place and box turn too, kept to its size in pixels and to its
   // limits (HomeModel.transposeLayout). `layout` and the file stay portrait;
   // the view derives this and never saves it. Edit mode moves and resizes on
   // the portrait grid, so it waits for portrait; the sheets still open.
-  readonly property bool landscape: owlPageWidth > owlPagerHeight
+  // The screen decides, not the page: the on-screen keyboard takes its room
+  // from the page, and an upright 3:4 tablet's is then wider than tall
+  // (#1753).
+  readonly property bool landscape: screenInfo && screenInfo.width > 0 && screenInfo.height > 0
+    ? screenInfo.width > screenInfo.height : owlPageWidth > owlPagerHeight
   readonly property var viewLayout: landscape
     ? HomeModel.transposeLayout(layout, userCatalog, { portrait: [owlShortSide, owlPortraitPagerHeight], landscape: [owlPageWidth, owlPagerHeight] })
     : layout
