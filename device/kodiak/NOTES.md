@@ -55,8 +55,11 @@ RAM-root findings remain separately labelled below and in the subsystem plans.
     2026-12-28 (re-applied 2026-12-30 after a Slot-B/`userdata` reinstall) set
     bit 1 (`slot-successful:b=yes`) via a single-byte write to `/dev/sdd1`
     (`devinfo` v3.19 offset `0x35`, `0x04 -> 0x06`, with an on-device 128-byte
-    backup and `sdd`/`sdd1` restored `ro=1`). Further writes to `userdata` or
-    Slot B are held pending Gate U4 agreement.
+    backup and `sdd`/`sdd1` restored `ro=1`). Test kernels are
+    still being written to Slot B on the owner's decision (`boot_b` six times
+    and `vendor_kernel_boot_b` once between 2026-12-30 20:22 UTC and
+    2026-12-31 01:27 UTC), and the running system writes to `userdata`. Gate
+    U4 has not been cleared.
   The upstream UFS support and read-only guards remain under review in
   [linux-omamobile#398](https://github.com/omamobile/linux-omamobile/pull/398).
 
@@ -141,11 +144,14 @@ RAM-root findings remain separately labelled below and in the subsystem plans.
   and `MemorySleepMode=deep`), and `dmesg` logged `PM: suspend entry (deep)`
   through `PM: suspend exit` (DA9188 RTC wake IRQ 56,
   `suspend_stats/success=1`, `fail=0`, Wi-Fi reconnected, Bluetooth powered).
-  That ran `deep` before `SUSPEND-PLAN.md` cleared a `deep` step; further
-  `deep` suspend runs are held pending agreement on an attended step and
-  recovery plan. The contemporaneous read-only provenance for that one `#14d`
-  suspend run was incomplete, so it is functional suspend evidence, not a
-  complete storage-qualification run. The relevant watchdog and RTC changes
+  That ran `deep` before `SUSPEND-PLAN.md` cleared a `deep` step; the owner
+  is continuing `deep` runs on this phone without that step having been
+  agreed. There were at least 15 between 2026-12-30 19:09 UTC and 2026-12-31
+  12:00 UTC, and the phone came back from each. They do not show that `deep`
+  saves power: in the three runs measured against the boot clock, the
+  phone slept for 0.02 s or less. The contemporaneous read-only provenance for that
+  one `#14d` suspend run was incomplete, so it is functional suspend evidence,
+  not a complete storage-qualification run. The relevant watchdog and RTC changes
   remain open in [linux-omamobile#392](https://github.com/omamobile/linux-omamobile/pull/392)
   and [#363](https://github.com/omamobile/linux-omamobile/pull/363).
 - `[V]` A low-write sampler recorded 576 consecutive one-minute samples over
