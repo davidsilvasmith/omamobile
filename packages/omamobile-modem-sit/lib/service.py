@@ -332,6 +332,8 @@ class Service:
             self.follow = False
         self.indication_counts = {}
         self.net = dict(reg='unknown', rat='', operator='', plmn='')
+        # Kept in memory only (never logged or published) for NANP dialing rules (#1255).
+        self.home_mcc = ''
         self.last_registration = None
         self.signal = 0
         # The carrier profile: the configured manifest ID ('' off), whether
@@ -786,13 +788,21 @@ class Service:
             self.release_unconfirmed = True
             unconfirmed_release(self.client, 'hangup deadline expired')
 
+    def dialing_mcc(self):
+        if self.home_mcc:
+            return self.home_mcc
+        if self.net['reg'] == 'home' and len(self.net['plmn']) >= 3:
+            return self.net['plmn'][:3]
+        return ''
+
     def send_sms(self, request):
         key = request.get('request_id', '')
         if not isinstance(key, str) or len(key) != 32 or any(c not in '0123456789abcdef' for c in key):
             raise ValueError('Invalid send request identifier')
-        destination = number(request['number'])
+        mcc = self.dialing_mcc()
+        destination = number(request['number'], home_mcc=mcc)
         text = request['text']
-        pdus = submit(destination, text)
+        pdus = submit(destination, text, home_mcc=mcc)
         digest = hashlib.sha256(json.dumps([destination, text]).encode()).hexdigest()
         prior = self.db.execute('SELECT * FROM outgoing WHERE id=?', (key,)).fetchone()
         if prior:
@@ -1019,7 +1029,7 @@ class Service:
             self.ready(1)
             if self.live():
                 raise RuntimeError('End the current call before placing another')
-            destination = number(request['number'], voice=True)
+            destination = number(request['number'], voice=True, home_mcc=self.dialing_mcc())
             calls = self.client.request(0x0000)
             if calls != bytes(4):
                 raise RuntimeError('The modem already has a call')

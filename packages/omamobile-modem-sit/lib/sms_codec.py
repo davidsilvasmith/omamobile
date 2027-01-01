@@ -16,16 +16,41 @@ ENC = {c: [i] for i,c in enumerate(GSM) if i != 27}
 ENC.update({c:[27,i] for i,c in EXT.items()})
 
 
-def number(value, *, voice=False):
+# North American Numbering Plan (NANP) MCCs: only add +1 to 10/11-digit
+# national numbers when the SIM's home network is in the NANP (#1255).
+# Mexico (334, +52) is intentionally excluded.
+NANP_MCCS = frozenset({
+    '302', '310', '311', '312', '313', '314', '315', '316',
+    '330', '332', '338', '342', '344', '346', '348', '350',
+    '352', '354', '356', '358', '360', '364', '365', '366',
+    '370', '374', '376', '534', '535', '544',
+})
+# Non-emergency 3-digit NANP service codes routed as ordinary calls (#1255).
+NANP_SERVICE_CODES = frozenset({
+    '211', '311', '411', '511', '611', '711', '811', '988',
+})
+# Common emergency numbers stay rejected until emergency calling exists.
+EMERGENCY_NUMBERS = frozenset({'911', '112', '999', '000', '110', '118', '119'})
+
+
+def number(value, *, voice=False, home_mcc=None):
     value = re.sub(r'[\s().-]', '', value)
-    if re.fullmatch(r'[2-9]\d{9}', value):
-        value = '+1' + value
-    elif re.fullmatch(r'1[2-9]\d{9}', value):
-        value = '+' + value
+    is_nanp = bool(home_mcc) and home_mcc in NANP_MCCS
+    if is_nanp:
+        if re.fullmatch(r'[2-9]\d{9}', value):
+            value = '+1' + value
+        elif re.fullmatch(r'1[2-9]\d{9}', value):
+            value = '+' + value
+    if voice and value in EMERGENCY_NUMBERS:
+        raise ValueError('Emergency calling is not supported yet')
+    if voice and is_nanp and value in NANP_SERVICE_CODES:
+        return value
     if not re.fullmatch(r'\+?[0-9]{3,15}', value):
         raise ValueError('Enter a phone number with its country code')
     if voice and not re.fullmatch(r'\+[1-9][0-9]{6,14}', value):
-        raise ValueError('Short-code and emergency calling are not supported yet')
+        if len(value.lstrip('+')) <= 6:
+            raise ValueError('Short-code calling is not supported yet')
+        raise ValueError('Enter a phone number with its country code')
     return value
 
 
@@ -55,8 +80,8 @@ def address(value):
     return bytes([len(digits), 0x91 if value.startswith('+') else 0x81])+bytes(int(padded[i+1]+padded[i],16) for i in range(0,len(padded),2))
 
 
-def submit(destination, text):
-    destination=number(destination)
+def submit(destination, text, *, home_mcc=None):
+    destination=number(destination, home_mcc=home_mcc)
     if not isinstance(text,str) or not text.strip() or len(text)>1600:
         raise ValueError('Enter a message of 1 to 1600 characters')
     gsm=all(c in ENC for c in text)

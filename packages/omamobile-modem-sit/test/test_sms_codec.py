@@ -46,6 +46,31 @@ class CodecTests(unittest.TestCase):
         self.assertIn('cannot display',other['text'])
 
     def test_number_and_special_service_rejection(self):
-        self.assertEqual(number('(202) 555-0123',voice=True),'+12025550123')
-        for value in ('911','112','*123#'):
-            with self.assertRaises(ValueError): number(value,voice=True)
+        self.assertEqual(number('(202) 555-0123',voice=True,home_mcc='310'),'+12025550123')
+        self.assertEqual(number('1 (202) 555-0123',voice=True,home_mcc='302'),'+12025550123')
+        # Non-NANP or unknown home MCC never rewrites 10/11-digit numbers to +1 (#1255).
+        for mcc, value in (('404','9876543210'),('460','13812345678'),(None,'9876543210'),
+                           ('','9876543210'),('334','5512345678'),('234','020 7946 0958')):
+            with self.assertRaises(ValueError) as ctx:
+                number(value,voice=True,home_mcc=mcc)
+            self.assertNotIn('emergency',str(ctx.exception).lower())
+            self.assertEqual(number(value,home_mcc=mcc),value.replace(' ',''))
+        # Non-emergency 3-digit NANP service codes pass only for NANP voice calls (#1255).
+        for code in ('211','311','411','511','611','711','811','988'):
+            self.assertEqual(number(code,voice=True,home_mcc='310'),code)
+            with self.assertRaises(ValueError) as ctx:
+                number(code,voice=True,home_mcc='234')
+            self.assertNotIn('emergency',str(ctx.exception).lower())
+        # Emergency numbers and USSD stay rejected.
+        for value in ('911','112','999'):
+            with self.assertRaises(ValueError) as ctx:
+                number(value,voice=True,home_mcc='310')
+            self.assertIn('emergency',str(ctx.exception).lower())
+        for value in ('*123#',):
+            with self.assertRaises(ValueError):
+                number(value,voice=True,home_mcc='310')
+        # Non-emergency short codes and national numbers give accurate messages.
+        with self.assertRaises(ValueError) as ctx:
+            number('12345',voice=True,home_mcc='310')
+        self.assertIn('Short-code',str(ctx.exception))
+        self.assertNotIn('emergency',str(ctx.exception).lower())
