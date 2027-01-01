@@ -5,6 +5,11 @@ Target: `mesa/mesa` on gitlab.freedesktop.org, branch `main`, labels
 `panfrost` and `panvk`. Once it is merged, nominate it for the current stable
 branch with `Cc: mesa-stable`.
 
+**Merged:** the G710 entry went into Mesa's main branch on 2026-12-11 as
+[!47267](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/47267),
+so it comes with 27.0; it isn't on the 26.3 branch. What follows is the text
+we had prepared, kept for reference.
+
 **Do not open the MR until gate G2 has passed.** The "Testing" section needs
 real results from the phone. Replace every `TODO` first.
 

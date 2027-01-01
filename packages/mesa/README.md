@@ -40,6 +40,29 @@ The other ALARM split packages (`vulkan-swrast`, `opencl-mesa` and so on)
 don't depend on `mesa`'s exact version. They can stay installed at
 `1:26.2.4-1`.
 
+## Flatpak apps don't use this build
+
+A Flatpak app brings its own Mesa: Flathub's
+`org.freedesktop.Platform.GL.default`, 26.2.8 on aarch64 for both the 25.08
+and 26.08 runtimes (as of 2026-12-25). It has no entry for the G710, so
+on the Pixel 7 family every Flatpak app renders on the CPU, GL and Vulkan
+alike: measured on a Pixel 7 Pro, where an app store sat at 173 % CPU
+(#1345). Apps from the package repositories are not affected. The G715
+phones (Pixel 8 and 9 families) probably have the same problem: its support
+is in Mesa 26.3, not in 26.2. Nobody has measured one yet.
+
+- **When it ends:** the G710 entry was merged into Mesa's main branch on
+  2026-12-11
+  ([!47267](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/47267)),
+  after 26.3 branched, so Flathub gets it with Mesa 27.0 unless someone
+  backports it. Our patch 0002 isn't upstream, so the crash it fixes could
+  still appear there.
+- **Until then:** the reporter's own Flatpak GL extension, built from this
+  package's patches, works on their Pixel 7 Pro:
+  [omamobile-flatpak-gl](https://github.com/AndreJohans3n/omamobile-flatpak-gl),
+  selected with `FLATPAK_GL_DRIVERS=omamobile`. It takes about 420 MB and one
+  build per runtime. We don't build, ship or test it.
+
 ## Status
 
 The earlier G715 backport package built natively on ARM64 with verified
