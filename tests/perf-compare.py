@@ -96,8 +96,20 @@ with tempfile.TemporaryDirectory() as t:
             "no description": write(t / "b1", slow, head={"test": "wake"}),
             "a try without a time": write(t / "b2", [{"test": "wake", "boundary": "x"}]),
             "a try both timed and failed": write(t / "b3", tries("wake", [1], failed="x")),
+            "zero refresh rate": write(t / "b4", slow, refresh_hz=0),
+            "boolean refresh rate": write(t / "b5", slow, refresh_hz=True),
+            "string refresh rate": write(t / "b6", slow, refresh_hz="120"),
+            "infinite ms": write(t / "b7", [{"test": "wake", "boundary": "x", "ms": float("inf")}]),
+            "null frames": write(t / "b8", tries("wake", [10], frames=None)),
+            "negative dropped": write(t / "b9", tries("wake", [10], dropped=-1)),
     }.items():
         check(run("report", base, bad).returncode != 0, f"refused: {what}")
+
+    zero_base = write(t / "zbase", tries("wake", [0] * 5))
+    zero_now = write(t / "znow", tries("wake", [50] * 5))
+    zero_out = run("report", "--fail-on-slower", zero_base, zero_now)
+    check(zero_out.returncode == 1 and "SLOWER" in row(zero_out.stdout, "wake"),
+          "a slowdown from a 0 ms baseline is still flagged")
 
     # --- launch, against a made-up Hyprland ---
     fakes, runtime = t / "bin", t / "run"
@@ -109,43 +121,74 @@ with tempfile.TemporaryDirectory() as t:
     env = {**os.environ, "PATH": f"{fakes}:{os.environ['PATH']}", "XDG_RUNTIME_DIR": str(runtime),
            "HYPRLAND_INSTANCE_SIGNATURE": "sig", "CLIENTS": str(clients)}
     server = socket.socket(socket.AF_UNIX)
-    server.bind(str(runtime / "hypr/sig/.socket2.sock"))
-    server.listen()
-    sent = []
+    sock_link = None
+    try:
+        sock_path = str(runtime / "hypr/sig/.socket2.sock")
+        if len(os.fsencode(sock_path)) >= 108:
+            # AF_UNIX paths are capped at ~108 bytes on Linux.
+            sock_link = tempfile.mkdtemp(prefix="pc-", dir="/tmp")
+            os.symlink(str(runtime), os.path.join(sock_link, "run"))
+            env["XDG_RUNTIME_DIR"] = os.path.join(sock_link, "run")
+            sock_path = os.path.join(sock_link, "run/hypr/sig/.socket2.sock")
+        server.bind(sock_path)
+        server.listen()
+        sent = []
+        def hyprland():
+            while sent:
+                client, _ = server.accept()
+                for piece in sent.pop(0):
+                    client.sendall(piece)
+                client.recv(1)      # until the tool hangs up
+                client.close()
 
-    def hyprland():
-        while sent:
+        def launch(answers, *more):
+            sent[:] = answers
+            thread = threading.Thread(target=hyprland, daemon=True)
+            thread.start()
+            out = run("launch", "--app", "sleep 30.0625", "--class", "foot", "--device", "cheetah",
+                      "--hz", 120, "--pause", 0.01, *more, env=env)
+            return out, [json.loads(l) for l in out.stdout.splitlines()]
+
+        other = b"openwindow>>1,1,mpv,foot\nclosewindow>>1\n"
+        out, rows = launch([[other, b"openwind", b"ow>>2,1,foot,a, title\n"]] * 2, "--runs", 2)
+        check(out.returncode == 0 and len(rows) == 3 and rows[0]["refresh_hz"] == 120
+              and all(r["test"] == "launch-cold:foot" and 0 <= r["ms"] < 20000 for r in rows[1:]),
+              "launch times each start until its own window maps")
+        check(subprocess.run(["pgrep", "-f", "^sleep 30.0625$"], capture_output=True).returncode == 1,
+              "nothing that it started is left running")
+        out, rows = launch([[other]], "--runs", 1, "--timeout", 0.3)
+        check(rows[1].get("failed") == "no window in 0.3 s" and "ms" not in rows[1],
+              "no window in time is a failed try, not a time")
+        # If Hyprland closes its event socket mid-launch, the child group is still stopped.
+        sent[:] = [[other]]
+        def hyprland_drop():
             client, _ = server.accept()
-            for piece in sent.pop(0):
-                client.sendall(piece)
-            client.recv(1)      # until the tool hangs up
+            client.sendall(b"openwindow>>1,1,mpv,foot\n")
             client.close()
-
-    def launch(answers, *more):
-        sent[:] = answers
-        thread = threading.Thread(target=hyprland, daemon=True)
-        thread.start()
-        out = run("launch", "--app", "sleep 30.0625", "--class", "foot", "--device", "cheetah",
-                  "--hz", 120, "--pause", 0.01, *more, env=env)
-        return out, [json.loads(l) for l in out.stdout.splitlines()]
-
-    other = b"openwindow>>1,1,mpv,foot\nclosewindow>>1\n"
-    out, rows = launch([[other, b"openwind", b"ow>>2,1,foot,a, title\n"]] * 2, "--runs", 2)
-    check(out.returncode == 0 and len(rows) == 3 and rows[0]["refresh_hz"] == 120
-          and all(r["test"] == "launch-cold:foot" and 0 <= r["ms"] < 20000 for r in rows[1:]),
-          "launch times each start until its own window maps")
-    check(subprocess.run(["pgrep", "-f", "^sleep 30.0625$"], capture_output=True).returncode == 1,
-          "nothing that it started is left running")
-    out, rows = launch([[other]], "--runs", 1, "--timeout", 0.3)
-    check(rows[1].get("failed") == "no window in 0.3 s" and "ms" not in rows[1],
-          "no window in time is a failed try, not a time")
-    (t / "launch").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    check(run("report", t / "launch", t / "launch").returncode == 0, "report reads what launch writes")
-    clients.write_text('[{"class": "foot"}]')
-    out, rows = launch([], "--runs", 1)
-    check(out.returncode != 0 and len(rows) == 1, "an app that is already open is refused")
-    del env["HYPRLAND_INSTANCE_SIGNATURE"]
-    check(launch([])[0].returncode != 0, "no session is refused")
+        drop_thread = threading.Thread(target=hyprland_drop, daemon=True)
+        drop_thread.start()
+        drop_out = run("launch", "--app", "sleep 30.125", "--class", "foot", "--device", "cheetah",
+                       "--hz", 120, "--pause", 0.01, "--runs", 1, env=env)
+        drop_thread.join(2)
+        check(drop_out.returncode != 0
+              and subprocess.run(["pgrep", "-f", "^sleep 30.125$"], capture_output=True).returncode == 1,
+              "closed event socket fails and still stops the started app")
+        empty_out = run("launch", "--app", "", "--class", "foot", "--device", "cheetah",
+                        "--hz", 120, "--runs", 1, env=env)
+        check(empty_out.returncode != 0 and "--app needs a command" in empty_out.stderr,
+              "empty --app is refused cleanly")
+        (t / "launch").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        check(run("report", t / "launch", t / "launch").returncode == 0, "report reads what launch writes")
+        clients.write_text('[{"class": "foot"}]')
+        out, rows = launch([], "--runs", 1)
+        check(out.returncode != 0 and len(rows) == 1, "an app that is already open is refused")
+        del env["HYPRLAND_INSTANCE_SIGNATURE"]
+        check(launch([])[0].returncode != 0, "no session is refused")
+    finally:
+        server.close()
+        if sock_link is not None:
+            os.unlink(os.path.join(sock_link, "run"))
+            os.rmdir(sock_link)
 
     # --- launch-android, against a made-up adb ---
     script(fakes / "adb", 'echo "$*" >>"$LOG"\ncase "$*" in *getprop*) echo BUILD.1 ;;\n'
