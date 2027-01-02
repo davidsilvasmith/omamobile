@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Angelo Pietrafesa <82943130+kratos2077@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 03:37:29 +0100
+Subject: [PATCH] libcamera: Add the OV64B40 sensor
+
+The OmniVision OV64B40 is the rear wide camera of the Xiaomi POCO F5
+(marble, SM7475), captured through qcom-camss and the simple pipeline
+handler with the software ISP.
+
+Provenance of sensor values:
+- Black level: measured directly on the phone from 10-bit dark RAW
+  frames (mean 64.2 across all four Bayer channels -> blackLevel_ =
+  4096 at 16 bits).
+- Analogue gain model: taken from the Linux kernel driver in
+  linux-marble (ov64b40.c linear code / 128 over 0x80..0xff0).
+- Pixel pitch (unitCellSize): 0.7 um from public OmniVision sensor
+  specifications.
+- Test pattern modes: ov64b40.c Disabled (0) and Type1 Colour Bars (1,
+  verified live on marble).
+- Sensor delays: standard 2-frame CSI-2 delays (unmeasured by
+  frame-stepping).
+- Simple-IPA YAML stub: uncalibrated profile following s5kgn8.yaml
+  (patch 0056) for Adjust and Detail defaults.
+
+Co-Authored-By: Antigravity <noreply@antigravity.local>
+Signed-off-by: Angelo Pietrafesa <82943130+kratos2077@users.noreply.github.com>
+---
+ src/ipa/libipa/camera_sensor_helper.cpp       | 18 +++++++++++++++
+ src/ipa/simple/data/meson.build               |  1 +
+ src/ipa/simple/data/ov64b40.yaml              | 23 +++++++++++++++++++
+ .../sensor/camera_sensor_properties.cpp       | 19 +++++++++++++++
+ 4 files changed, 61 insertions(+)
+ create mode 100644 src/ipa/simple/data/ov64b40.yaml
+
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index e8c1a5e..630b307 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -860,6 +860,24 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov64a40", CameraSensorHelperOv64a40)
+ 
++/*
++ * OmniVision OV64B40 (Xiaomi POCO F5 / marble rear main):
++ * - blackLevel_: 64.2 mean across all 4 Bayer channels on 10-bit dark RAW
++ *   frames measured directly on the phone (64 << 6 = 4096 at 16 bits).
++ * - gain_: drivers/media/i2c/ov64b40.c (OV64B40_ANA_GAIN_MIN = 0x80 = 1x,
++ *   OV64B40_ANA_GAIN_MAX = 0xff0 = 31.875x, linear code / 128).
++ */
++class CameraSensorHelperOv64b40 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv64b40()
++	{
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov64b40", CameraSensorHelperOv64b40)
++
+ class CameraSensorHelperOv8858 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/ipa/simple/data/meson.build b/src/ipa/simple/data/meson.build
+index 3a89f98..a7604a5 100644
+--- a/src/ipa/simple/data/meson.build
++++ b/src/ipa/simple/data/meson.build
+@@ -6,6 +6,7 @@ conf_files = files([
+     'imx363.yaml',
+     'imx386.yaml',
+     'imx896.yaml',
++    'ov64b40.yaml',
+     's5k3j1.yaml',
+     's5kgm5.yaml',
+     's5kgn1.yaml',
+diff --git a/src/ipa/simple/data/ov64b40.yaml b/src/ipa/simple/data/ov64b40.yaml
+new file mode 100644
+index 0000000..108a541
+--- /dev/null
++++ b/src/ipa/simple/data/ov64b40.yaml
+@@ -0,0 +1,23 @@
++# SPDX-License-Identifier: CC0-1.0
++#
++# OmniVision OV64B40 (Xiaomi POCO F5 / marble main camera), uncalibrated stub.
++# Black level (4096) comes from CameraSensorHelperOv64b40 (measured on phone).
++# Adjust and Detail defaults follow s5kgn8.yaml (patch 0056). No colour matrix
++# until fitted on daylight shots, and no autofocus until the lens has a driver.
++%YAML 1.1
++---
++version: 1
++algorithms:
++  - BlackLevel:
++  - Awb:
++  # Defaults for applications that do not set the controls.
++  - Adjust:
++      contrast: 1.2
++      saturation: 1.1
++  # Luma and chroma noise reduction and sharpening, scaled with the gain
++  - Detail:
++      sharpen: 0.6
++      denoise: 0.015
++      chromaDenoise: 0.03
++  - Agc:
++...
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index 73f7ba7..41d3d76 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -519,6 +519,25 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "ov64b40", {
++			/* OmniVision OV64B40 0.7 um pixel pitch (public sensor spec). */
++			.unitCellSize = { 700, 700 },
++			/*
++			 * drivers/media/i2c/ov64b40.c exposes "Disabled" (0) and
++			 * "Type1".."Type4"; Type1 verified as colour bars on marble.
++			 */
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeColorBars, 1 },
++			},
++			/* Standard 2-frame CSI-2 delays (unmeasured by frame-stepping). */
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "ov7251", {
+ 			.unitCellSize = { 3000, 3000 },
+ 			.testPatternModes =  { },
+-- 
+2.56.1
+

@@ -78,6 +78,7 @@ in the table. See `device/cheetah/CAMERA-PLAN.md`, section 5.2.
 | `0061-libcamera-Add-oulu-sensor-helpers.patch` | Sensor helpers and properties for oulu's Samsung S5KJNS front/Ultra-Wide (`s5kjns`, `s5kjns-uw`, `s5kjn1s`, `s5kjn1s_uw`) and S5K3K1 telephoto: black level 64 at 10 bits (4096 at 16 bits), driver gain models, two-frame delays and test-pattern menus. Also fills in the oulu IMX896 main camera's 1.0 um unit cell and test-pattern map on top of `0058` (its helper and base properties come from `0058`) |
 | `0062-pipeline-simple-Take-frame-start-from-video-node.patch` | Let the simple pipeline take `V4L2_EVENT_FRAME_SYNC` from the capture video node when no subdevice emits it (inert until `mtk-camsv` queues frame-start events) |
 | `0063-software-isp-Prefer-system-dma-heap-for-output.patch` | Prefer `/dev/dma_heap/system` for software ISP output buffers when the pipeline opts in: MediaTek CAMSV does, other pipelines keep the CMA-first allocator, and `LIBCAMERA_SOFTISP_SYSTEM_HEAP` lets any pipeline opt in for testing. Falls back to CMA/udmabuf; the system-heap allocator is only created for opted-in pipelines |
+| `0064-libcamera-Add-the-OV64B40-sensor.patch` | The Xiaomi POCO F5's main camera (marble): OV64B40 sensor helper with the black level measured on the phone (64 at 10 bits) and the driver's gain model, properties and an uncalibrated tuning file without autofocus. Its ultrawide is an IMX355 and uses `0059` |
 | `libcamera-fix-python3.14-macro-redefinition.patch` | Arch's patch, unchanged (sha512 `8b54cbdf…`) |
 | `.SRCINFO` | `makepkg --printsrcinfo` output |
 
@@ -93,7 +94,7 @@ in the table. See `device/cheetah/CAMERA-PLAN.md`, section 5.2.
   first and falls back to the CPU.
 - No documentation and no test suite. There is no `libcamera-docs` split;
   ALARM's `libcamera-docs` 0.7.2-4 can stay installed.
-- `pkgrel=4.26`, so it sorts above ALARM's 0.7.2-4.
+- `pkgrel=4.27`, so it sorts above ALARM's 0.7.2-4.
 
 ## What the kernel side must provide
 
@@ -188,6 +189,11 @@ Pictures stay noisier and softer at the corners than with Google's ISP.
 | Lens shading | `LensShadingCorrectionEnable` | bool | Only where the tuning file has `LensShading` |
 
 ## Status
+
+0.7.2-4.27 adds 0064: the OV64B40 of the Xiaomi POCO F5 (marble). The same
+values ran on the phone in an earlier build of this package; this build, with
+0059 to 0063 under it, has not run there. The phone's IMX355 measured the same
+black level as the Pixel 3a's (64 at 10 bits), so 0059 serves both.
 
 0.7.2-4.26 adds 0060-0063 (offline): MediaTek CAMSV in the simple pipeline,
 oulu S5KJNS/S5K3K1 sensor helpers and properties plus the oulu IMX896 unit
