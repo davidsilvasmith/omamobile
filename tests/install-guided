@@ -654,13 +654,20 @@ says "a reinstall: Omamobile on slot B is replaced" && says "slot b holds Omamob
   fail "slot B, \"yes\": --reinstall is handed to install-phone, which says it replaces slot B"
 once "a reinstall"
 # The reinstall rule (decided 2026-11-13): on slot B with the reinstall
-# confirmed, the bootloader version the phone reports is slot B's own, so a
-# phone that reports one version only needs no --bootloader-slots-match
-fresh; SLOTS="" vars yes b
+# confirmed AND slot-successful:b is yes, the bootloader version the phone
+# reports is slot B's own, so a phone that reports one version only needs no
+# --bootloader-slots-match (#1319: a manual --set-active=b leaves it unset/no).
+fresh; SLOTS="" vars yes b; echo slot-successful:b:yes >> "$t/vars"
 guided "yes\nyes\n$REST" || fail "a reinstall on slot B with one bootloader version reported goes through"
 says "slot B's bootloader, which the phone already runs; the install switches no slot" && ! says "only tells the version of the copy" ||
-  fail "a reinstall: slot B's own bootloader passes, said as such"
+  fail "the reinstall note names slot B's bootloader and does not stop for the other slot"
 once "a reinstall with one bootloader version"
+fresh; SLOTS="" vars yes b; echo slot-successful:b:no >> "$t/vars"
+if guided "yes\nyes\n"; then fail "a reinstall on slot B with slot-successful:b:no must stop (#1319)"; fi
+says "only tells the version of the copy" && [[ -z $(writes) ]] || fail "slot-successful:b:no stops before writing"
+fresh; SLOTS="" vars yes b
+if guided "yes\nyes\n"; then fail "a reinstall on slot B without slot-successful:b must stop (#1319)"; fi
+says "only tells the version of the copy" && [[ -z $(writes) ]] || fail "missing slot-successful:b stops before writing"
 # ... but not on slot A, and not when the two slots report different versions
 fresh; SLOTS=$'version-bootloader-a:testloader-1.0-111\nversion-bootloader-b:testloader-0.9-000' vars yes b
 if guided "yes\nyes\n$REST"; then fail "a reinstall with two different bootloaders stops"; fi
@@ -1888,7 +1895,7 @@ bguided "no\n" && says "Nothing was changed" && [[ -n $(record finished) ]] || f
 # only. It needed --start-over, --reinstall and --bootloader-slots-match
 # typed by hand; now it is three questions
 : > "$t/events"; echo FAKE123 > "$t/fb-devices"; touch "$t/ssh-down"; rm -f "$t/firstboot-done"
-SLOTS="" vars yes b
+SLOTS="" vars yes b; echo slot-successful:b:yes >> "$t/vars"
 bguided "yes\nyes\nyes\n${OWNER}testdev\n" || fail "a reinstall from the bundle, answered with yes three times"
 says "The record of the earlier install is forgotten" && says "Is this phone already running Omamobile? (yes/no)" &&
   says "slot B's bootloader, which the phone already runs; the install switches no slot" || fail "the reinstall: start again, slot B and its bootloader, each said"

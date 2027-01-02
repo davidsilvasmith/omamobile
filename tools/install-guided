@@ -1001,15 +1001,17 @@ phone_checks() {
 # compares it at the write: a wrong one must stop a locked phone before the
 # unlock steps, not after the unlock has erased it.
 slots_check() {
-  local bl bl_a bl_b said
+  local bl bl_a bl_b said flag_s
   bl=$(var version-bootloader)
-  # The reinstall rule (decided 2026-11-13): on slot B, with the reinstall
-  # confirmed, the version the phone reports is slot B's own, the
-  # bootloader it already starts from, and the install switches no slot.
-  # tools/install-phone applies the same rule at the write. Two per-slot
+  flag_s=$(sed -nE 's/^slot-successful:b:[ ]*//p' <<<"$vars" | sed -n 1p)
+  # The reinstall rule (decided 2026-11-13, tightened for #1319): on slot B,
+  # with the reinstall confirmed AND slot-successful:b == yes (so slot B has
+  # actually started a system, not just been targeted by --set-active=b), the
+  # version the phone reports is slot B's own and the install switches no
+  # slot. tools/install-phone applies the same rule at the write. Two per-slot
   # versions that differ, or a --bootloader-slots-match given anyway, are
   # still judged below.
-  if [[ $(var current-slot) == b ]] && has_pass --reinstall && ! pass_value --bootloader-slots-match >/dev/null &&
+  if [[ $(var current-slot) == b && $flag_s == yes ]] && has_pass --reinstall && ! pass_value --bootloader-slots-match >/dev/null &&
     ! grep -Ec '^version-bootloader[-_:][ab]:' <<<"$vars" >/dev/null; then
     [[ $said_slots == "$bl" ]] ||
       note "bootloader $bl: slot B's bootloader, which the phone already runs; the install switches no slot"
