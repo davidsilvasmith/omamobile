@@ -22,6 +22,15 @@ NANP_MCC = frozenset({
     '352', '354', '356', '358', '360', '364', '365', '366',
     '370', '374', '376', '534', '535', '544',
 })
+# Service codes (211-811, 988, *86) are limited to the US, Canada, and US
+# territories; other NANP countries reuse some N11 codes for emergencies
+# (e.g. Barbados 211/311/511, British Virgin Islands 311, Trinidad and
+# Tobago 811), while keeping the full NANP_MCC list for +1 rewriting.
+NANP_SERVICE_CODE_MCC = frozenset({
+    '302',                                            # Canada
+    '310', '311', '312', '313', '314', '315', '316',  # United States
+    '330', '332', '534', '535', '544',                # US territories (PR, VI, MP, GU, AS)
+})
 EMERGENCY_NUMBERS = frozenset({'112', '911', '000', '08', '110', '118', '119', '999'})
 NANP_VOICE_SHORT_CODES = frozenset({'211', '311', '411', '511', '611', '711', '811', '988', '*86'})
 
@@ -43,7 +52,7 @@ def number(value, *, voice=False, home_mcc='', emergency=()):
         elif re.fullmatch(r'1[2-9][0-9]{9}', value):
             value = '+' + value
     if voice:
-        if home_mcc in NANP_MCC and value in NANP_VOICE_SHORT_CODES:
+        if home_mcc in NANP_SERVICE_CODE_MCC and value in NANP_VOICE_SHORT_CODES:
             return value
         if not re.fullmatch(r'(?:\+[1-9][0-9]{6,19}|[0-9]{7,20})', value):
             raise NumberError('Enter a valid phone number')

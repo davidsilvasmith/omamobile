@@ -335,7 +335,7 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.dispatch(dict(action='dial', number='111'))
 
-        # NANP home network adds +1 to 10-digit domestic calls and allows the named NANP short codes.
+        # US, Canada, and US-territory home networks add +1 and allow the named service codes.
         self.service.home_mcc = '310'
         for raw, expected in (('211', '211'), ('711', '711'), ('988', '988'), ('*86', '*86'),
                               ('(202) 555-0123', '+12025550123')):
@@ -343,6 +343,19 @@ class ServiceTests(unittest.TestCase):
             call = self.service.dispatch(dict(action='dial', number=raw))
             self.assertEqual(call['number'], expected)
             self.service.calls.clear()
+
+        # Other NANP countries keep +1 rewriting but refuse N11/service codes (e.g. Barbados 211/311/511, BVI 311, Trinidad and Tobago 811).
+        for mcc, blocked in (('342', ('211', '311', '511')), ('348', ('311',)), ('374', ('811',))):
+            self.service.home_mcc = mcc
+            self.client.request.side_effect = [bytes(4), b'']
+            call = self.service.dispatch(dict(action='dial', number='(246) 555-0123'))
+            self.assertEqual(call['number'], '+12465550123')
+            self.service.calls.clear()
+            self.client.request.reset_mock()
+            for code in blocked:
+                with self.assertRaises(ValueError):
+                    self.service.dispatch(dict(action='dial', number=code))
+            self.client.request.assert_not_called()
 
         # CLIR (#31#) and post-dial extensions (, / ;) are rejected until handled separately.
         for unsupported in ('#31#(202) 555-0123', '555-123-4567,,1234', '555-123-4567;1234'):

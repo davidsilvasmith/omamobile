@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 import env  # noqa: F401  (paths and sys.path first)
 import unittest
-from sms_codec import pack7, unpack7, submit, deliver, received_pdu, number
+from sms_codec import (
+    NANP_MCC, NANP_SERVICE_CODE_MCC, pack7, unpack7, submit, deliver, received_pdu, number,
+)
 
 class CodecTests(unittest.TestCase):
     def test_known_gsm_vector_and_extensions(self):
@@ -46,10 +48,14 @@ class CodecTests(unittest.TestCase):
         self.assertIn('cannot display',other['text'])
 
     def test_number_and_special_service_rejection(self):
-        # NANP (+1) rewrite applies only on NANP home networks.
+        self.assertTrue(NANP_SERVICE_CODE_MCC.issubset(NANP_MCC))
+        # NANP (+1) rewrite applies across the full NANP list, including Caribbean NANP countries.
         self.assertEqual(number('(202) 555-0123', voice=True, home_mcc='310'), '+12025550123')
         self.assertEqual(number('1-202-555-0123', voice=True, home_mcc='302'), '+12025550123')
         self.assertEqual(number('(202) 555-0123', home_mcc='310'), '+12025550123')
+        self.assertEqual(number('(246) 555-0123', voice=True, home_mcc='342'), '+12465550123')
+        self.assertEqual(number('1-284-555-0123', voice=True, home_mcc='348'), '+12845550123')
+        self.assertEqual(number('(868) 555-0123', home_mcc='374'), '+18685550123')
 
         # Non-NANP or unknown home networks keep 10/11-digit local numbers intact.
         self.assertEqual(number('9876543210', voice=True, home_mcc='404'), '9876543210')
@@ -57,9 +63,25 @@ class CodecTests(unittest.TestCase):
         self.assertEqual(number('13812345678', voice=True, home_mcc='460'), '13812345678')
         self.assertEqual(number('13812345678', home_mcc=''), '13812345678')
 
-        # Named NANP short codes and voicemail code pass on a NANP home SIM.
-        for code in ('211', '311', '411', '511', '611', '711', '811', '988', '*86'):
-            self.assertEqual(number(code, voice=True, home_mcc='310'), code)
+        # Named short codes and voicemail code pass on US, Canada, and US-territory home SIMs.
+        for mcc in ('302', '310', '330', '332', '534', '535', '544'):
+            for code in ('211', '311', '411', '511', '611', '711', '811', '988', '*86'):
+                self.assertEqual(number(code, voice=True, home_mcc=mcc), code)
+
+        # Other NANP countries stay blocked for service codes (Barbados uses 211/311/511,
+        # British Virgin Islands 311, and Trinidad and Tobago 811 for emergencies).
+        for mcc, code in (
+            ('342', '211'),
+            ('342', '311'),
+            ('342', '511'),
+            ('342', '988'),
+            ('342', '*86'),
+            ('348', '311'),
+            ('374', '811'),
+            ('338', '211'),
+        ):
+            with self.assertRaises(ValueError):
+                number(code, voice=True, home_mcc=mcc)
 
         # 7+ digit local numbers and international prefixes pass everywhere.
         for raw, expected in (
