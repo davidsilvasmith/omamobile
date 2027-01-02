@@ -288,7 +288,7 @@ Item {
       compare(harness.password, "57", "the next digit goes to the pad")
     }
 
-    // c1854 Case B: rapid digits (or Backspace/Return/Escape) arriving right
+    // Rapid digits (or Backspace/Return/Escape) arriving right
     // after the first digit while shown === false && pendingFocus === true
     // (before the 220 ms animation advances progress < 1) must not drop.
     function test_rapid_digits_during_reveal_transition_are_kept() {
