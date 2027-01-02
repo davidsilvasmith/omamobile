@@ -10,8 +10,8 @@ branch with `Cc: mesa-stable`.
 so it comes with 27.0; it isn't on the 26.3 branch. What follows is the text
 we had prepared, kept for reference.
 
-**Do not open the MR until gate G2 has passed.** The "Testing" section needs
-real results from the phone. Replace every `TODO` first.
+The rule was not to open the MR before gate G2 had passed: the "Testing"
+section needed real results from the phone, and every `TODO` a value.
 
 ---
 
