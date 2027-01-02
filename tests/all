@@ -123,3 +123,5 @@ echo "# tests/husky-deadman-blocked"   # the charger check reads modprobe's conf
 tests/husky-deadman-blocked
 echo "# tests/dtb-reservations.py"   # the packer's warning about live reservations the stage 2 DTB lacks, on made-up trees
 python3 tests/dtb-reservations.py
+echo "# tests/mtk-lk-images"
+tests/mtk-lk-images
