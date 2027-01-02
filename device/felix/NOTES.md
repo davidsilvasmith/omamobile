@@ -3,6 +3,20 @@
 
 Findings from real hardware, newest first. [BRINGUP-M1.md](BRINGUP-M1.md) is the first-light record.
 
+## 2027-01-02: the in-band masks alone stop the PMIC storm
+
+- **The question** (linux-omamobile#545's review): with only the S2MPG13's `IBIM1` and `IBIM2` masked, as the Pixel 7's version of the fix does, does the SPI 72 storm stop? A local test kernel (`7.3.0-rc6-omamobile-push1-g22ecf9b470c0`, never published) logged the masks it found at probe, then wrote only `IBIM1` and `IBIM2`.
+- **Two boots, both slot B, both calm.** After a warm reboot and after `systemctl poweroff` and Power, the probe found `INT1M`-`INT4M` at `ff ff ff ff` and `IBIM1 00`, `IBIM2 83`, and left `IBIM1 9f`, `IBIM2 ff`. After the power-off: 0 interrupts on SPI 72 before an RTC alarm (`rtcwake -m no -s 5`), the alarm delivered (2 interrupts on the line), the count unchanged for the next 60 s, no "nobody cared".
+- **What it means.** The boot leaves the in-band masks open, and they are what matter on the Fold. Whether `ff` in `INTxM` is the reset value or an earlier write that the battery-powered PMIC kept through the power-off is not known: the Fold's battery can't be pulled.
+- **Slot B ran out of tries.** Slot B is never marked successful, and that day's boots used its three tries, so the test push's reboot went to slot A. Stock offered "Try again" and "Factory data reset" in recovery; neither was chosen. The buttons entered fastboot (`slot-retry-count:b` 0), and `fastboot --set-active=b` restored 3. Stock's boot rewrote `efs`, `efs_backup`, `modem_userdata` and `persist` (`modem_a`, `modem_b` unchanged), so a fresh read-only backup was taken the same day; it is the baseline now. Read `slot-retry-count:b` before a push, or use `bin/omamobile flash`, which sets B active and restores its tries.
+
+## 2027-01-02: the inner panel left off after a fold
+
+- **What the owner saw.** Unfolded, after a reboot (`7.3.0-rc6-omamobile-push1-g4ef25ff49fb7`, slot B), the inner panel kept ABL's Google logo. The session was running, on the cover only, with the cover's DPMS off.
+- **Omarchy's clamshell mode.** Omarchy takes a `DSI-*` output as a laptop's built-in panel and any other connected output as an external monitor. Under `gs-decon` the inner panel is `DSI-1` and the cover is simpledrm's `Unknown-1`, so a fold ("lid closed" with an "external" monitor connected) makes Omarchy write `~/.local/state/omarchy/toggles/hypr/internal-monitor-clamshell.lua` with `DSI-1` disabled. That file was dated from a fold on 2027-01-01 and was still there after the reboot. Under simpledrm both panels were `Unknown-*`, so this never triggered before.
+- **A stale lid switch.** logind read `LidClosed` true, and `EVIOCGSW` on `gpio-keys` read `SW_LID` 1, while the hall line `gpa2-3` read high (active low, so open) in `/sys/kernel/debug/gpio`. gpio-keys most likely missed an edge around the reboot. Folding and unfolding once set it to open; Omarchy's lid-open binding then removed the flag and `DSI-1` came back at 1840x2208.
+- **Open.** Omarchy's clamshell logic has to leave the Fold's panels alone, and the missed hall edge needs a repeat with the fold state noted through a reboot.
+
 ## 2027-01-01: NFC, and the first sleeps
 
 - **NFC reads tags.** The controller is the NCI side of an ST54J-family combo (stock loads `st21nfc` and `st54spi`) at `0x08` on I2C 8, the torch's bus: IRQ gpa9-1, reset gph1-5 (HSI1), reference clock the PMU's CLKOUT1 pad. These are the lines and the address of Google's `gs201-felix-nfc.dtsi`, and the Pixel 7 Pro's, so the node is cheetah's and mainline `st-nci` drives it.

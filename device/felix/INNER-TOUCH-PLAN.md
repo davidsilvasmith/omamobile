@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Pixel Fold inner touch: ST FST2 on SPI0
 
-Status (2027-01-01): **T1, T2 and T3 passed**: the inner touch loads at boot from the board file and `omamobile-device-felix` 0.1.15, with no overlay and no bring-up file. Kernel branch `omamobile-felix-display` (local), commits `7ef21fa99`..`e0838733f` on `767c2f638`, signed off; worktree `~/omamobile-kernel/wt-felix-display`, output `~/omamobile-kernel/out-felix-display`.
-- **Checks passed:** `W=1` and checkpatch `--strict` are clean on the driver; `dt_binding_check` passes, style check included; `kernel-pr-check` passed everything but the sign-off, since added.
+Status (2027-01-02): **T1 to T4 passed**: the inner touch loads at boot from the board file and `omamobile-device-felix` 0.1.15, with no overlay and no bring-up file. T4 reran the hold-and-slide check after linux-omamobile#556's review changes. Kernel branch `omamobile-felix-display` (linux-omamobile#556), worktree `~/omamobile-kernel/wt-felix-display`, output `~/omamobile-kernel/out-felix-display`.
+- **Checks passed:** `kernel-pr-check --build --merge` on the review changes (checkpatch `--strict` without errors, `W=1`, 12 device trees with no new warnings); `dt_binding_check` passed before them.
 - **Next:** publishing; `overlays/inner-touch.dtso` goes once the kernel change is published.
 
 ## Sources
@@ -142,3 +142,8 @@ Release `7.3.0-rc6-omamobile-push1-g767c2f638f14-dirty` with the `inner-touch` o
   - A reload while the panel slept started 0.9 s after the next wake.
 - **Not found:** why a reset near the panel's DSI traffic breaks either side. The controller and the panel may share a sync signal, which nothing here describes.
 
+### T4, 2027-01-02: a still finger keeps its slot
+
+- **The change** (linux-omamobile#556 review): no `INPUT_MT_DROP_UNUSED`, because that flag releases every slot the current interrupt doesn't report, and the firmware reports a motion event only for a contact that changed. The interrupt is enabled only after a start or resume that worked, since the line is level-low.
+- **The boot:** `7.3.0-rc6-omamobile-push1-g4ef25ff49fb7`, slot B, with both panels, both touchscreens and the session up; `tools/phone-smoke` passed every required check.
+- **Hold and slide**, read from `event1` with the capture left running (no `evtest` on the phone): the still finger kept one tracking ID from 3.81 s to 10.37 s with 17 position updates, while the second finger slid for 4.9 s with 1100 updates and was released first. With that flag, any interrupt that carried only the sliding finger would have released the still one.

@@ -215,3 +215,25 @@ max170xx_battery or max1720x: charging inhibited", mode 0x4; back: band
 20-42 C, mode 0x5, Charging. After the reboot with 0.1.11, the same guard
 line at boot, both gauges Good, `tcpci_maxim` and `gpio_max77759` not
 loaded, no UFS errors.
+
+### 2027-01-02: cycle counts
+
+For linux-omamobile#547's review: stock lowers the top voltage by 20 mV
+every 200 cycles, which no phone of ours does yet. Read on
+`7.3.0-rc6-omamobile-push1-g057700577345`, slot B, at 50-54 %:
+
+- **Secondary cell (`max1720x`, MAX17201).** `Cycles` (0x17, regmap
+  debugfs) read 0x01e9, 489. The driver has no `cycle_count`. At the m5
+  register's 16 % step that is about 78 full cycles [I]. FullCapRep is
+  3068772 of the design 3330334 uAh, 92 %.
+- **Base cell (`max170xx_battery`, the MAX77759's gauge).**
+  `cycle_count` (the raw `Cycles` register) read 1, with `charge_full`
+  equal to `charge_full_design` (1490000 uAh). This gauge doesn't hold
+  the pack's history: with POR clear and no model written (B0), its count
+  and learned capacity look restarted, so its reading says nothing about
+  the cell's age [I].
+
+At about 78 cycles on the secondary cell, stock would not have lowered
+the float yet. Which gauge's count stock's derating uses is not read
+here.
+
