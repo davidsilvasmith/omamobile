@@ -136,6 +136,15 @@ grep -q 'ensure_r8q_touch_driver' r8q-liveness-monitor
 grep -q 'ensure_r8q_bt_uart' r8q-liveness-monitor
 grep -q 'ensure_r8q_desktop' r8q-liveness-monitor
 grep -q 'ensure_r8q_remoteprocs' r8q-liveness-monitor
+# ensure_r8q_desktop polls up to 15 s for card*-DSI-*, logs and still starts
+# display-manager.service on timeout, and runs after start_heartbeats.
+grep -q 'until compgen -G "\$SYS/class/drm/card\*-DSI-\*"' r8q-liveness-monitor
+grep -q 'no DSI connector after 15 s: starting display-manager.service anyway' r8q-liveness-monitor
+awk '
+    !hb && /^[[:space:]]*start_heartbeats$/ { hb = NR }
+    !dm && /^[[:space:]]*ensure_r8q_desktop$/ { dm = NR }
+    END { exit !(hb > 0 && dm > hb) }
+' r8q-liveness-monitor
 grep -q 'ensure_r8q_audio' r8q-liveness-monitor
 grep -q 'ac0000.geniqup/a8c000.i2c' r8q-liveness-monitor
 grep -q 'a00000.dma-controller' r8q-liveness-monitor

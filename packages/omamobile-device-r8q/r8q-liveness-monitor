@@ -247,11 +247,25 @@ ensure_r8q_bt_uart() {
 ensure_r8q_desktop() {
     [ "$SYS" = "/sys" ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
-    if [ -e /etc/systemd/system/display-manager.service ] &&
-       ! systemctl is-active --quiet display-manager.service 2>/dev/null; then
-        systemctl start --no-block display-manager.service 2>/dev/null || true
-        log "started display-manager.service"
-    fi
+    [ -e /etc/systemd/system/display-manager.service ] || return 0
+    # The msm driver takes over the DSI panel from the bootloader seconds
+    # into the boot (NOTES.md §4). Starting display-manager.service straight
+    # away races the card*-DSI-* probe on cold boot. Poll up to 15 s for the
+    # connector; if it still has not appeared, log that and start anyway so
+    # a broken panel still reaches the greeter instead of leaving the
+    # session down silently.
+    local _wait=0 dm_state
+    until compgen -G "$SYS/class/drm/card*-DSI-*" >/dev/null || [ "$_wait" -ge 30 ]; do
+        sleep 0.5; _wait=$((_wait + 1))
+    done
+    compgen -G "$SYS/class/drm/card*-DSI-*" >/dev/null ||
+        log "no DSI connector after 15 s: starting display-manager.service anyway"
+    dm_state=$(systemctl is-active display-manager.service 2>/dev/null || true)
+    case "$dm_state" in
+        active|activating) return 0 ;;
+    esac
+    systemctl start --no-block display-manager.service 2>/dev/null || true
+    log "started display-manager.service"
 }
 
 ensure_r8q_remoteprocs() {
@@ -309,10 +323,12 @@ main() {
         ensure_r8q_clock
         ensure_r8q_touch_driver
         ensure_r8q_bt_uart
-        ensure_r8q_desktop
         ensure_r8q_remoteprocs
         ensure_r8q_audio
         start_heartbeats
+        # Start the desktop wait after heartbeats so polling up to 15 s for
+        # card*-DSI-* does not delay hang detection.
+        ensure_r8q_desktop
         # Give the heartbeats their first tick before judging anything.
         sleep 5
     fi
