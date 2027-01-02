@@ -3,6 +3,28 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1597. A safety check copied into a second branch needs its own tests, or
+  better, no copy.** *Why:* two refusals of the copied `UFS_RW` loop could be
+  removed with every test still passing, because the tests only reached the
+  other copy. *Check:* remove each line of the new copy and run the suite.
+  *From:* #1758, round 104, 2027-01-02.
+- **L-1596. Notes of a phone running from an unmarked slot B say what the
+  fallback does to `userdata`.** *Why:* when the tries run out the bootloader
+  starts slot A, whose Android can overwrite it. *Check:* look for
+  `successful=no` or `slot-successful:b: no`, then for the word `userdata`
+  beside "tries". *From:* #1835, round 104, 2027-01-02.
+- **L-1580. One fast success doesn't clear a risky step; the run has to have
+  the same commands in front of it.** *Why:* the Saga's 0.02 s switch followed
+  a small flash, and the real install hung. *Check:* list what ran before the
+  step in the measurement and in the real install. Extends C-26. *From:*
+  #1690, round 104, 2027-01-02.
+- **L-1579. On Qualcomm phones, `--set-active` straight after a large `flash
+  userdata` is treated as dangerous until someone shows otherwise.** *Why:* it
+  hung all five times the author recorded it, on two Sagas and a OnePlus 13,
+  and one phone is dark since. *Check:* `grep -n 'set-active\|flash userdata'`
+  in any installer or runbook that reaches a Qualcomm phone, and ask for
+  `fastboot getvar parallel-download-flash`. Extends L-322. *From:* #1690,
+  round 104, 2027-01-02.
 - **L-1441. A guard that reads names with `read` is tested with a padded name
   on its own, not only in a crowd of hostile names.** *Why:* #1757's `read -r
   l` strips a trailing space, so `"dtbo_b "` matched the allowlist. A mixed
@@ -386,29 +408,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   tarball, and the unit's `ProtectHome=` and `BindPaths=`; ask for the shared
   folders to be bound into an otherwise empty home. Extends L-1186 and L-571.
   *From:* #1145, round 71, 2026-11-28.
-- **L-1241. A sensor daemon that gains an actuator in a later commit of the
-  same PR is re-read as an actuator, its default included.** #931's
-  `omamobile-hotdog-sar` arrived as "nothing is sent to the modem", and two
-  commits later it sent the modem a SAR state and Wi-Fi a power limit from a
-  unit started at boot. *Check:* for a new daemon in a device PR, `git log -p
-  <first reviewed head>..<head> -- <the daemon>` for added `sendto`,
-  `subprocess.run`, `iw `, `qmicli` and QMI service ids; list each with its
-  default and the unit's wants link, and put any radio change that is on by
-  default to the maintainer (L-137, L-1125). *From:* #931, round 71,
-  2026-11-28.
-- **L-1200. A "microphone off" switch built on device-node permissions is
-  checked against the root daemons that open the same PCM.** #1066 locks every
-  capture PCM away from the session, while the 7 Pro's phone service, running
-  as root, opens the AoC capture PCM itself for every call, so a call with the
-  switch "off" still carries the microphone. *Check:* `git grep -n
-  'snd_pcm_open\|hw:{\|arecord\|CapturePCM' origin/main -- packages` outside
-  the session's own audio, and for each hit read the unit's `User=`; a root
-  holder is either made to honour the switch or named in the switch's text.
-  Extends L-1128 and L-608. *From:* #1066, round 69, 2026-11-26.
-- **L-1199. A privacy fix that keeps the old source as a fallback is read for
-  when the fallback runs and what it gives with no input.** #1073's Bluetooth
-  address used `systemd-id128` as asked, but fell back to `sha256` of the
-  serial, and of the empty string when there is none, which gives every such
-  device one address. *Check:* for each `|| fallback` around an identifier,
-  run the fallback with its input absent and print the result. Extends L-563.
-  *From:* #1073, round 69.

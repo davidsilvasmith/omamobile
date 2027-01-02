@@ -3,6 +3,41 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1599. Compare an emergency-number check old against new on every short
+  string, then with a table by country.** *Why:* the exhaustive comparison
+  shows that nothing is lost; only the table shows what both versions miss
+  (`141999`, `184110`, `1831000`). *Check:* generate all strings up to 7
+  characters of the dial alphabet; list lost and gained; then run each
+  country's caller-ID prefix in front of its numbers. *From:* omatel #27,
+  round 104, 2027-01-02.
+- **L-1593. A package credited to a repository whose README points to
+  "individual file headers" is checked for those headers.** *Why:* #1708 marks
+  files MIT that come from a repository with no licence file and no headers on
+  them. *Check:* `gh api repos/<r> --jq .license`, then read the first lines
+  of each copied file. Extends L-1411. *From:* #1708, round 104, 2027-01-02.
+- **L-1592. A sender filter is read for the one local sender it must let
+  through, and who can pose as it.** *Why:* #1441's filter allows the phone's
+  own node on the control port, which is safe only because binding that port
+  needs a privilege. *Check:* in the protocol's `bind`, find the check for the
+  allowed port. Extends L-1429. *From:* #1441, round 104, 2027-01-02.
+- **L-1585. A log-redaction claim is checked over every program that writes to
+  the unit's journal, not only the one with the filter.** *Why:* imsd's
+  `RedactLog` covers the daemon, while `ims-pdn-up.sh`, run by the same unit,
+  prints the phone's IPv6 address itself. *Check:* list the unit's
+  `ExecStart*=` programs and grep each for `echo`, `printf` and log calls with
+  an address, name or number. *From:* #1839, round 104, 2027-01-02.
+- **L-1584. A sleep test on a phone with ModemManager ends with `mmcli -L`,
+  and uses `systemctl suspend`.** *Why:* on dodge every logind suspend lost
+  the modem while `rtcwake` cycles looked clean, because only logind sends
+  `PrepareForSleep`. *Check:* after each wake, `mmcli -L` and one data check;
+  and grep the device package for `--test-quick-suspend-resume`. Extends
+  L-625. *From:* #1772, round 104, 2027-01-02.
+- **L-1549. A hotspot counts as working only when a client has passed data
+  through it.** *Why:* on kernel #321 the access point started and the WPA2
+  handshake completed on a Pixel 10a, and no ping got through. *Check:* for an
+  access-point claim, ask for four separate results: started, joined, security
+  seen by the client, and data in both directions; and for the beacon's
+  `Country:` lines. *From:* kernel #321, round 104, 2027-01-02.
 - **L-1541. "This does nothing until #N is built" is checked against main
   again each round.** *Why:* kernel #344 was reviewed as inert, and
   omamobile#938 merged two weeks later, so the same unchanged commit would now
@@ -378,40 +413,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   phone under a hold, and ask that `tools/phone-smoke` print both in its
   header. Extends L-1086, L-1011 and L-557. *From:* #714, round 64,
   2026-11-21.
-- **L-1105. A `g<hash>` in a contributor's kernel release that is on no branch
-  can be GitHub's own test merge of an open PR.** #500's and kernel #218's
-  records name one such hash; `gh api repos/<r>/commits/<hash>` answers "Merge
-  <PR head> into <base>", which says the tested tree was exactly the published
-  base plus that PR, and the file's blob id can be read from the same ref.
-  *Check:* before calling a release's hash unpublished, ask the API for the
-  commit in the upstream repository as well as the fork, and read its two
-  parents. Extends L-202 and L-65. *From:* #500 with kernel #218, round 64,
-  2026-11-21.
-- **L-1090. A claim about a third-party type's behaviour across suspend is
-  settled by reading its source at the packaged commit, timer by timer.** #924
-  said Quickshell's `SystemClock` shows the old time for up to a minute after
-  a wake; `clock.cpp` at the packaged commit has one `QTimer` armed for the
-  time to the next tick and no re-read on resume, and `setEnabled(true)` reads
-  the time at once, which is both the bug and the fix. *Check:* fetch the file
-  at the commit in `pacman -Q`'s version, find every `timer.start` and what
-  recomputes the time, and confirm the property the fix toggles exists there
-  before accepting a stub that declares it. Extends L-737 and C-30. *From:*
-  #924, round 63, 2026-11-20.
-- **L-1086. A "did you reboot or restart?" answer is checked against a log
-  line only the new code prints.** On #626 the contributor proved the copied
-  files were loaded at boot, not by a restart of the modem stack, with one
-  sitd PID for the whole boot and a log line that exists only in the branch.
-  *Check:* when asking how hand-copied code came to run, ask for the daemon's
-  PID and start time for that boot and one line the new code alone prints;
-  then `git grep -n '<the line>' origin/main <head>`. Extends L-183 and L-564.
-  *From:* #626, round 63, 2026-11-20.
-- **L-1084. An offer to test a "clear a stray bit" fix on a phone whose bit is
-  clear is weighed against what that boot can show.** On kernel #261 an 8 Pro
-  owner offered a boot check; with a cached regmap the write is skipped when
-  the bit is clear, the phone's package doesn't enable the path, and its
-  charger limits are undecided, so the run would add risk and prove a log
-  line. *Check:* before accepting a second phone's run of a conditional fix,
-  name the condition on that phone (the register read), whether its package
-  enables the path, and what open decision the run would step into; ask
-  instead for the read from the triggering state. Extends L-612 and L-440.
-  *From:* kernel #261, round 63, 2026-11-20.

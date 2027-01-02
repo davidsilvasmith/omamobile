@@ -3,6 +3,37 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1018. A request that makes a modem write its own NV is treated like a
+  Linux write to NV: the code that sends it checks the partitions are
+  read-only itself.** #933's `ENGINE_UNLOCK` relied on another package's
+  `rmtfs -r`. *Check:* grep a Qualcomm port for QMI or AT requests that set
+  modem state (`SET_`, `--dms-`, `--nas-set`, `--loc-set`), and for each find
+  the `ro` check by `PARTNAME` before it. Extends L-458 and the AGENTS NV
+  rule. *From:* #933, round 63, 2026-11-20.
+- **L-1013. An experiment that leaves hardware in a hand-set state holds a
+  sleep inhibitor, and a default-on auto-sleep makes that a rule.** #926's
+  twelve switched-off power domains went through an unplanned 42-minute
+  auto-sleep that was first taken for a hang. *Check:* for a runbook or
+  README that changes a rail, domain or clock by hand, look for
+  `systemd-inhibit --what=sleep --mode=block` (or the auto-sleep toggle off)
+  before the first change on a phone whose package ships
+  `auto-sleep-default`. Extends L-746. *From:* #926 with #912, round 63,
+  2026-11-20.
+- **L-1012. A kernel module that reaches a protected block past the driver's
+  own tables is a rule question even when AGENTS' wording says
+  "userspace".** #926's bring-up modules map the PMU and make the regmap's
+  EL3 write call directly. *Check:* `grep -n
+  'ioremap\|arm_smccc_smc\|writel'` over the `.c` files of any PR that adds
+  a bring-up module under `device/*/bringup/`, compare each address with
+  AGENTS section 1's blocks (PMU, AoC, modem BAR, GSA pinctrl), and send it
+  to the maintainer apart from the docs verdict. Extends L-2 and L-456.
+  *From:* #926, round 63, 2026-11-20.
+- **L-1007. A run row that names a helper script is grepped for the script.**
+  #912's row cited `touch-log.py`, which was in no tree and ran unattended on
+  its first day. *Check:* `git grep -n '<script>' origin/main <head>`; a
+  helper outside the tree is asked into `device/<x>/bringup/`, and its first
+  run is read against the attended-first rule. Extends L-694 and L-109.
+  *From:* #912, round 63, 2026-11-20.
 - **L-978. When one step of a runbook gets a guard check, the other steps
   that arm the same thing get it too.** #815's fix put `is-active
   omamobile-modem` in front of K1b.4's watchdog-armed write; K1b.1 and K1b.2
@@ -348,34 +379,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   new section; for each new row, is the kernel, module or script new since its
   last attended row? Extends L-445 and L-109. *From:* #601 and #409, round 49,
   2026-11-10.
-- **L-662. An exception clause in a tightening rule is read as a
-  permission.** #601's "never … outside a test that ends in a reboot" licensed
-  that test on every phone the bullet covers, the reference phone it opens
-  with included. *Check:* for each "except", "outside" or "unless" a PR adds
-  to AGENTS.md, name who may use the exception and on which phone. Extends
-  L-224 and L-284. *From:* #601, round 49, 2026-11-10.
-- **L-661. A rule that forbids passing a guard is written on the effect and
-  names every path round it.** #601's AGENTS line forbade `systemctl suspend
-  -i`, while `rtcwake -m` and a write to `/sys/power/state` skip sleep
-  inhibitors entirely, as `omamobile-sleep`'s header on main says. *Check:*
-  for a new "never pass X" line, `git grep` the guard's name and the mechanism
-  (`/sys/power/state`, `rtcwake`, `--ignore-inhibitors`) for other ways past
-  it. Extends L-297. *From:* #601, round 49, 2026-11-10.
-- **L-660. "Writes nothing to storage" in a rule or a prompt is checked
-  against where the bootloader keeps the state, and a slot-flag change is
-  walked for both slots.** On our Pixels the slot flags live in `devinfo`, so
-  `fastboot --set-active` is a `devinfo` write by the bootloader; #639's rule
-  also named only slot B's mark, while its last `--set-active` is on stock's
-  slot. *Check:* grep RELEASES and the device notes for where the flag is
-  stored, write "flashes and erases nothing", and list both slots' flags after
-  each `--set-active` and what next marks each. Extends L-36, L-261 and L-363.
-  *From:* #639, round 49, 2026-11-10.
-- **L-659. A default-on descriptor key for a phone-changing step reaches every
-  descriptor the tool accepts, and a guarded phone may be kept out only by an
-  unrelated refusal.** #639's `BOOTLOADER_SLOT_PROBE` default covered ten
-  devices; the 9a was out only because its descriptor has no `SOC_*` key.
-  *Check:* run the tool's early refusals (`BOOT_METHOD`,
-  `SOC_IDS`/`SOC_COMPATIBLE`) over `device/*/device.conf`, list who passes,
-  name for each phone with an "ask first" rule the refusal that keeps it out,
-  and prefer opt-in after an attended run. Extends L-44, L-444 and L-601.
-  *From:* #639, round 49, 2026-11-10.

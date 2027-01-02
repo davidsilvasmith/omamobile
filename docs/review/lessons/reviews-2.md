@@ -1,8 +1,48 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Review lessons: Reviews and merging (part 2 of 4)
+# Review lessons: Reviews and merging (part 2 of 5)
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1176. When a decision and the contributor's reply cross by minutes, the
+  next comment says so and turns the decision into the exact edit.** #1005's
+  author wrote "I'll wait for your call; say so and I'll split" four minutes
+  after the decision was posted, so a bare "see the decision" would cost a
+  round; the edit itself (two variables in two files, and why the AoC still
+  has Trusty) is what lets him act on it. *Check:* compare the decision
+  comment's `createdAt` with each later author comment; when the reply doesn't
+  refer to it, put the decision's consequence into concrete file changes in
+  the draft, tried once in scratch. Extends L-124 and L-520. *From:* #1005,
+  round 67, 2026-11-24.
+- **L-1175. When the maintainer says in one twin's thread which twin he
+  expects to take, the same sentence goes into the other twin's thread in the
+  same round, and a later rework of the other is read as a sign it didn't.**
+  On 11-18 #886's review said "I expect to take this one and credit #727's
+  find"; #727's thread heard nothing, and its author reworked it on 11-24 to
+  the round-56 points. *Check:* for each pair L-923 finds, `gh api
+  repos/<r>/issues/<n>/comments --jq
+  '.[]|select(.user.login=="<maintainer>")|.created_at'` on both, and compare
+  the last maintainer comment's date on each with the twin decision. Extends
+  L-923 and L-910. *From:* #727 with #886, round 67, 2026-11-24.
+- **L-1153. A device plan's "before X comes to a PR" item is grepped when X
+  arrives from another contributor.** The tegu SLEEP-PLAN's "What is left"
+  item 4 asked for zuma's missing `pmu_cpuhp` handshake to be compared with
+  gs101's before idle states reached a PR; kernel #280 brought them without
+  it, and the plan's own sentence made that a question for the maintainer, not
+  a note. *Check:* `git grep -n -i 'before .* comes\? to a PR\|before .*
+  lands' origin/main -- device/<codename>/` for the feature's words at the
+  start of any board PR on that device. Extends L-845 and L-723. *From:*
+  kernel #280, round 66, 2026-11-23.
+- **L-1152. A package comment that names a driver option's effect is re-read,
+  in every open PR that repeats it, when a kernel issue shows the option isn't
+  enforced.** Kernel #288 (the 8a's input limit not kept, `NO_AUTOIBUS` clear)
+  landed between #899's push and this round; the same author fixed the
+  sentence in `tools/husky-deadman` (#1008) that evening, while #899's
+  `omamobile-charger.conf` and README still call `default_ilim_ua` a 500 mA
+  input limit. *Check:* for a new kernel issue about a module parameter, `gh
+  pr list --search '<parameter>'` and `git grep -n '<parameter>'` over the
+  open heads' `packages/*/vendor/modprobe.d` and READMEs, and carry the issue
+  into each review of the round. Extends L-1046 and L-957. *From:* #899 with
+  #1008 and kernel #288, round 66, 2026-11-23.
 - **L-1151. Two open PRs that place a new item at the same QML anchor
   expression collide on screen, whatever git says.** #994 moves the unread
   count to `callChipPill.visible ? callChipPill.right : clockText.right`;
@@ -372,41 +412,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   head for each path and key the reworked PR still reads; if none, say the
   coupling is gone and let the maintainer choose. Extends L-519 and L-250.
   *From:* #204 with #203, round 61, 2026-11-18.
-- **L-852. When a fix adds the right lookup, grep for the wrong one it
-  replaces.** Kernel #202 added `gs_decon_pick_lynx_soc()` in probe and left
-  the broken `of_graph_get_remote_node()` test from the round before in
-  `gs_decon_get_dsim()`, dead, on a path every board runs. *Check:* `git grep
-  -n '<the compatible or symbol the fix keys on>' <head> -- <file>` and expect
-  one hit. Extends L-183. *From:* kernel #202, round 60, 2026-11-17.
-- **L-846. A review written but not posted is re-run against the head and the
-  base, and its draft says how long the contributor has waited.** Kernel
-  #264's file was held for two days; the head was unchanged, the base had
-  moved under it, and the gate and the vendor's values were re-checked before
-  reuse. *Check:* `git rev-parse` the head against the file's first line, `git
-  diff --stat <old base> <new base> -- <the PR's directories>`, rerun the
-  gate, then reuse. Extends L-195 and L-480. *From:* kernel #264, round 60,
-  2026-11-17.
-- **L-844. When the bottom of a stack is rebased, the PR above it is rebuilt
-  on the new bottom with `git merge-tree --merge-base=<old bottom head>` and
-  gated there, and the `--onto` command we hand over names the old bottom
-  head.** Kernel #263 carried #181's previous head after #181's rebase; GitHub
-  showed CONFLICTING with no CI, while the one commit applied cleanly on the
-  new bottom with the same patch id. *Check:* `git merge-base --is-ancestor
-  <bottom's current head> <top head>`; if it fails, find the old bottom head
-  in the top's history, rebuild, compare `git patch-id --stable`, gate the
-  rebuilt commit against the new bottom, and say whose conflict it is. Extends
-  L-291, L-355 and L-644. *From:* kernel #263 with #181, round 60, 2026-11-17.
-  (Extended 2026-11-24: the bottom can also move by a decision rather than a
-  rebase. #1025 sat on #1015's `646f4e4e`, and #1015's `5594d02b` then removed
-  the uninstall root helper and its polkit rule after the maintainer's
-  decision, which #1025 still shipped; when the ancestor check fails, `git
-  diff <bottom's current head> <head> --stat` lists the files the bottom
-  deleted, and the review names each. *From:* #1025 with #1015, round 67.)
-- **L-840. A PR that waits on our own phone run is given a merge slot ahead of
-  sibling PRs on the same board file, and the wait is counted in rebases.**
-  Kernel #181 had been ready for four days and was rebased again only because
-  another PR landed in `gs201-panther.dts`; two more were queued behind the
-  same file. *Check:* each round, for a PR whose only blocker is the
-  maintainer's run, list the open PRs that touch its files and put it first in
-  the round's merge order, or run the test before merging any of them. Extends
-  L-253 and L-719. *From:* kernel #181, round 60, 2026-11-17.

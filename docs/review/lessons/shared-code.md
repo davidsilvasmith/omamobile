@@ -3,6 +3,51 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1595. A new descriptor's `FASTBOOT_PRODUCT` is compared with every other
+  descriptor's.** *Why:* #1835's `sun` is a Qualcomm platform name that the
+  OnePlus 13 also reports, so the product check can't tell the two phones
+  apart. *Check:* `grep -h '^FASTBOOT_PRODUCT=' device/*/device.conf | sort |
+  uniq -d`. *From:* #1835, round 104, 2027-01-02.
+- **L-1594. A PR that adds a sensor to libcamera is searched for in every
+  patch already on main, by the sensor's name.** *Why:* #1829's IMX355 had
+  landed in another phone's patch under another number, and a merge conflict
+  only showed the list, not the duplicate class. *Check:* `git grep -il
+  '<sensor>' origin/main -- packages/libcamera`, then compare the values.
+  Extends L-1528. *From:* #1829, round 104, 2027-01-02.
+- **L-1591. A device PR "waiting for its kernel series" is tried on main to
+  find which line really depends on it.** *Why:* #1184 waited for seven kernel
+  PRs, and one overlay name was the only thing that failed without them.
+  *Check:* merge on main, run `tests/device-overlays`, and look up each
+  `DTB_OVERLAYS` target node in the published DTS. *From:* #1184, round 104,
+  2027-01-02.
+- **L-1587. A fix that leans on an optional program is checked for who has
+  that program.** *Why:* #1837 fixed edge taps on its author's phone, while
+  `wlrctl` is in no image and no `depends`, so its title promises more than
+  owners get. *Check:* for each `command -v X || exit 0` in a diff, `git grep
+  X -- 'packages/*/PKGBUILD' rootfs`, and say in the review and the squash
+  body who gets the fix. *From:* #1837, round 104, 2027-01-02.
+- **L-1559. A list of "internal" output names is checked against the phones
+  whose panel is still on simpledrm.** *Why:* simpledrm names its output
+  `Unknown-N`; #1475 places the drawer on `DSI`, `eDP` and `LVDS`, which
+  leaves out the Pixel Fold's cover as soon as the inner panel gets a real
+  driver. *Check:* for each name filter in the shell, list which phones have
+  an `Unknown-*` output beside a `DSI-*` one. *From:* #1475 with kernel #556,
+  round 104, 2027-01-02.
+- **L-1558. "Disabled like the reference phone" is checked against the
+  reference phone's default overlays and the siblings' board files.** *Why:* a
+  reviewer asked to keep kernel #559's node off "like cheetah", whose node is
+  off in the DTS and switched on by `DTB_OVERLAYS` at every boot. *Check:*
+  `git grep` the node in the sibling boards for its `status`, and `grep
+  DTB_OVERLAYS device/cheetah/device.conf` for an overlay that enables it.
+  *From:* kernel #559, round 104, 2027-01-02.
+- **L-1557. A panel that moves from simpledrm to a real driver changes its
+  output name, and userspace keys on the name.** *Why:* the Fold's inner panel
+  went from `Unknown-2` to `DSI-1`; Omarchy's clamshell mode then took it for
+  a laptop panel and turned it off on a fold. *Check:* for a kernel PR that
+  gives a panel a DRM driver, grep the shell, the device package and Omarchy's
+  monitor scripts for `DSI`, `eDP` and `Unknown`, and walk fold, lid and
+  reboot through the matches. *From:* kernel #556 with omamobile#1842, round
+  104, 2027-01-02.
 - **L-1470. A change that frees data early is checked for the fallback that
   used to read it.** *Why:* omacam#20 drops the processed pictures as they
   arrive, and the path that merged them when a raw frame couldn't be unpacked
@@ -375,47 +420,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   contact and its later "up". *Check:* for each reset call, list what the user
   may be touching at that moment and which event would restore the slot.
   *From:* kernel #456, round 94, 2026-12-21.
-- **L-1289. A policy copied from another device's package is compared with that
-  package's whole list of files for the unit, not only with the files the PR
-  brings.** *Why:* #1532 says "the 7 Pro's files" and pins three of them with
-  `cmp`, but the 7 Pro has a second sitd drop-in (the wait for ONLINE) that
-  neither the PR nor its test names. *Check:* `git ls-tree -r --name-only
-  origin/main packages/omamobile-device-<reference> | grep '<unit>\|modem'`
-  against the same list at the head, and say what each missing file did.
-  *From:* #1532, round 94, 2026-12-21.
-- **L-1288. A second use of a modem request is checked against every other
-  device's record of that request, for where its reply carries a refusal.**
-  *Why:* #1530 checked only the SIT error of `SEND_SMS`; the Pixel 6 Pro's plan
-  says the SIT error stays 0 and the cause sits at offset 249 of the reply. The
-  simulator refused only by SIT error, so its test passed on a false "sent".
-  *Check:* `git grep -n '<REQUEST NAME>\|0x<id>' origin/main --
-  'device/*/*.md'`, then make the simulator answer the way the record says and
-  read what the user is told. *From:* #1530, round 94, 2026-12-21.
-- **L-1255. A setting a shared package leaves to Omarchy (DNS, a monitor's
-  mode) is walked through every Omarchy script that writes or re-sends it, at
-  the pinned version, and through what those scripts leave untouched.** #1147
-  keys on `resolvectl dns`'s `Global:` line; `omarchy-dns` in 4.5.0-3 writes
-  `DNS=` for three choices and nothing for DHCP, and changes only Wi-Fi and
-  Ethernet connections in NetworkManager, which is why the leak was cellular's
-  alone. On #1115 the author found that `omarchy-hyprland-monitor-clamshell`'s
-  `sync_internal_scale` re-sends the panel with `mode = "preferred"` whenever
-  the live scale differs from the configured one, which on husky undoes a 60
-  Hz choice at every lock wake. *Check:* `bsdtar -xf` the signed omarchy
-  package into scratch and grep its `usr/bin/omarchy-*` for every writer of
-  the setting (resolved.conf, NetworkManager drop-ins, `nmcli connection
-  modify`, `hl.monitor`, `keyword monitor`, `mode =`); for each, name the
-  condition it runs on, what it keeps and which link types or devices it never
-  reaches, and test that condition on the PR's device. Extends L-1234, L-1184
-  and L-948. *From:* #1147, round 71, 2026-11-28, and #1115, round 73,
-  2026-11-29.
-- **L-1254. A shell PR for one phone that adds the shell's first import of a
-  QML module is checked for whether every phone loads that file, because a
-  module that fails to load takes the whole plugin down there.** #932's
-  `LightDisc.qml` is the shell's first `import QtQuick.Shapes`, and
-  `Fingerprint.qml` creates it unconditionally, so a 7T Pro feature changes
-  what the 7 Pro's lock screen loads. *Check:* `git diff origin/main...<head>
-  | grep '^+import '`; for each module, `git grep -n '<module>' origin/main --
-  packages` (empty means new), then the package that owns the module's
-  directory (`pacman -Qo`, or `pacman -Fl qt6-declarative | grep <module>`)
-  against the shell's `depends`, and put the plugin's load into the reference
-  phone's run. Extends L-491 and L-608. *From:* #932, round 72, 2026-11-29.

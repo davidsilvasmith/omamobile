@@ -3,6 +3,43 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1105. A `g<hash>` in a contributor's kernel release that is on no branch
+  can be GitHub's own test merge of an open PR.** #500's and kernel #218's
+  records name one such hash; `gh api repos/<r>/commits/<hash>` answers "Merge
+  <PR head> into <base>", which says the tested tree was exactly the published
+  base plus that PR, and the file's blob id can be read from the same ref.
+  *Check:* before calling a release's hash unpublished, ask the API for the
+  commit in the upstream repository as well as the fork, and read its two
+  parents. Extends L-202 and L-65. *From:* #500 with kernel #218, round 64,
+  2026-11-21.
+- **L-1090. A claim about a third-party type's behaviour across suspend is
+  settled by reading its source at the packaged commit, timer by timer.** #924
+  said Quickshell's `SystemClock` shows the old time for up to a minute after
+  a wake; `clock.cpp` at the packaged commit has one `QTimer` armed for the
+  time to the next tick and no re-read on resume, and `setEnabled(true)` reads
+  the time at once, which is both the bug and the fix. *Check:* fetch the file
+  at the commit in `pacman -Q`'s version, find every `timer.start` and what
+  recomputes the time, and confirm the property the fix toggles exists there
+  before accepting a stub that declares it. Extends L-737 and C-30. *From:*
+  #924, round 63, 2026-11-20.
+- **L-1086. A "did you reboot or restart?" answer is checked against a log
+  line only the new code prints.** On #626 the contributor proved the copied
+  files were loaded at boot, not by a restart of the modem stack, with one
+  sitd PID for the whole boot and a log line that exists only in the branch.
+  *Check:* when asking how hand-copied code came to run, ask for the daemon's
+  PID and start time for that boot and one line the new code alone prints;
+  then `git grep -n '<the line>' origin/main <head>`. Extends L-183 and L-564.
+  *From:* #626, round 63, 2026-11-20.
+- **L-1084. An offer to test a "clear a stray bit" fix on a phone whose bit is
+  clear is weighed against what that boot can show.** On kernel #261 an 8 Pro
+  owner offered a boot check; with a cached regmap the write is skipped when
+  the bit is clear, the phone's package doesn't enable the path, and its
+  charger limits are undecided, so the run would add risk and prove a log
+  line. *Check:* before accepting a second phone's run of a conditional fix,
+  name the condition on that phone (the register read), whether its package
+  enables the path, and what open decision the run would step into; ask
+  instead for the read from the triggering state. Extends L-612 and L-440.
+  *From:* kernel #261, round 63, 2026-11-20.
 - **L-1075. A notes entry's package list is checked against each version's
   merge date, even in a docs-only PR.** #928's entry pairs a shell from 11-09
   with a device package merged on the day of the test and calls the set
@@ -367,18 +404,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   `git grep -n '<request name>\|<id>' origin/main -- device/` for every SIT
   id a PR adds to the allow-list, and lay the PR's bytes next to each
   recorded value. Extends L-61 and L-544. *From:* #669, round 52, 2026-11-11.
-- **L-774. A docs line that names another PR's or the kernel's state is
-  checked against that state at merge time, in both directions, and main is
-  grepped for a PR's number before it is closed.** #98's "not yet in a
-  published kernel" went wrong once `kernel-2026.11.08` took the commit; #505
-  calls kernel #220 "in review" though our order merges #220 first; DEVICES.md
-  still says "in review (#25)". *Check:* `git -C <kernel> log <newest kernel-*
-  tag> --oneline --grep '<subject>'` and
-  `packages/linux-omamobile/prebuilt/SOURCE`; `git grep -n '#<N>\|pull/<N>'
-  origin/main -- docs README.md device`. Extends L-28 and L-645. *From:* #98,
-  #505, #25, round 52, 2026-11-11.
-- **L-751. A notes PR that turns an open question into a result is diffed for the caveat it removes.** #650 replaced "larger than the glass, so no size goes into the board file yet" with "the board file carries it"; the removed half was the reason the value had been held, and it still applied. *Check:* `git diff origin/main <head> -- device/<x>/NOTES.md | grep '^-'`, and for every removed "so … not yet" sentence find the line that answers it. Extends L-339 and L-486. *From:* #650 with kernel #241, round 51, 2026-11-11.
-- **L-750. A provenance clause added to a results sentence is read for which run the remaining numbers belong to.** #655 put "the report pasted on #453 is from a later boot" in front of "every required check ok, … hottest zone 54 C", which were the lost run's figures; the pasted report reads 51 C. *Check:* after any "this came from another run" edit, compare each number left in the sentence with the cited report. Extends L-648 and L-313. *From:* #655, round 51, 2026-11-11.
-- **L-749. When a fix makes a silent path audible, every trigger of that path is listed, and a proof by a stand-in event names which trigger it used.** #389's crash notice had never reached a session, so nobody saw that the watcher takes the same branch on a clean stop; the contributor proved the fix with a stop, and the proof was the bug: "The modem crashed" on every deliberate stop. *Check:* read the condition that fires the notice and list the ordinary events that satisfy it (stop, reboot, suspend); ask for the marker that tells them apart. Extends L-564 and L-298. *From:* #389 with issue #532, round 51, 2026-11-11.
-- **L-748. On a rebase-merged PR, test claims are read in the commit messages and compared with the description.** Kernel #242's description reported a hardware run that two of its commit messages said had not happened ("has not been exercised on hardware"); the description never lands, the messages do. *Check:* grep each commit body for "not exercised", "untested" and "tested", set it against the description's test section, and ask for one account with the kernel release. Extends L-341 and L-29. *From:* kernel #242, round 51, 2026-11-11.
-- **L-747. An A/B run on local plugin copies is void unless the shell was restarted between the sides.** The shell's local-plugin reload keeps the component it compiled first (AGENTS "Quickshell plugins"), so #658's first measurements compared a switcher with itself; the author withdrew them. *Check:* for every on-phone comparison of two plugin versions, look for `omarchy-restart-shell` before each run in the description, and ask when it's missing. Extends L-392. *From:* #658, round 51, 2026-11-11.

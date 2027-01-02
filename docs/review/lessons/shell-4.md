@@ -3,6 +3,16 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-417. A tests-only switch added to shipped safety code is proved inert by comparing syntax trees, not by reading the diff.** On #327, main and head were parsed with `ast`, the hook removed and `if hook: ... else: X` replaced by `X`, and `ast.dump` compared (identical). *Check:* do that for any `os.environ.get(...)` switch in a watchdog or limit path; list every unit, `EnvironmentFile=` and drop-in that could set it, and what happens when the switch's command fails. *From:* #327, round 38, 2026-11-02.
+- **L-418. A flaky test moved onto a synthetic clock is checked for each case's end state, not its exit status.** "Doesn't mute" cases pass whenever the event never lands. *Check:* run the suite with its keep switch (`KEEP=1` on #327) and read the end state of every case whose timing changed. Extends L-346. *From:* #327, round 38, 2026-11-02.
+- **L-419. A "checked again afterwards" step in a safety tool is mutation-tested.** Removing `nv-backup`'s post-copy re-probe left its test green. *Check:* delete each safety re-check in turn and run the test; one no test notices needs a fixture that changes state between the two checks. Extends L-102. *From:* #326, round 38, 2026-11-02.
+- **L-453. A parallel test runner writes each result atomically and accounts
+  for every job it started.** #410's `echo $? > NAME.rc` could be read empty
+  by a concurrent reporter, which printed `not ok` and deleted the real
+  result, and a suite whose subshell died before writing was never counted,
+  so the run passed. *Check:* results are written temp-then-rename, and the
+  final tally compares the results with the list of jobs started. *From:*
+  #410, round 39, 2026-11-03.
 - **L-454. A test that can't fail, or that reads the host, is not a test.**
   Three in one round: device-raven's new line grepped a variable that
   doesn't exist in a file that doesn't exist, behind `2>/dev/null` (#401); a

@@ -3,6 +3,28 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1598. A backup that a tool makes before a risky change gets its final
+  name only when it is complete.** *Why:* a killed run left a truncated copy
+  with the same name pattern as a good one; the owner can't tell them apart on
+  the day they need it. *Check:* kill the tool during the copy and open what
+  it left. *From:* omatel #24, round 104, 2027-01-02.
+- **L-1590. A wait for hardware that runs the normal start-up later is checked
+  against every "only once" promise inside that start-up.** *Why:* #1743 runs
+  `bringup.start()` a second time, and #1207, merged meanwhile, promises never
+  to send an unanswered slot mapping twice, but keeps that only in a local
+  variable of one run. *Check:* list the local flags of the start function
+  that hold a "never again" and ask where they live when it is called twice.
+  *From:* #1743 with #1207, round 104, 2027-01-02.
+- **L-1588. A window that gives up its touch input while a helper runs needs a
+  limit on the helper.** *Why:* a hung command would leave the surface dead
+  until the shell restarts. *Check:* for each `mask` or `visible` bound to
+  `Process.running`, look for a timer or `timeout`. *From:* #1837, round 104,
+  2027-01-02.
+- **L-1578. An off switch done with `ConditionPathExists=!` goes on every unit
+  that `Requires=` the first one.** *Why:* systemd counts a unit skipped by
+  its condition as started, so #1689's hexagonrpcd still ran. *Check:* for
+  each such condition, `grep -rn 'Requires=<unit>'` in the package. Extends
+  L-754. *From:* #1689, rounds 102 and 104, 2027-01-02.
 - **L-1388. A unit that is meant to stand down for another through
   `Condition*=` must not be the one that carries the `Conflicts=`.** *Why:*
   systemd resolves the conflict when it builds the boot transaction and keeps
@@ -395,28 +417,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   a teardown path, run the path with that command's stand-in exiting 1 and
   list which later steps didn't happen; ask for the new step last or behind
   `|| warn`. Extends L-468 and L-733. *From:* #763, round 63, 2026-11-20.
-- **L-1081. A change that swaps the key Back sends to one class of window is
-  checked against the states of that window where the old key did something.**
-  #582 sends Alt+Left to a browser instead of Escape; Escape also leaves
-  fullscreen and closes in-page overlays, which the test plan (edges, dialog,
-  keyboard) did not name. *Check:* list what the replaced key does in the
-  target app besides the case the PR is about, and put each on the phone run.
-  Extends L-160 and L-722. *From:* #582, round 63, 2026-11-20.
-- **L-1069. A `Condition*=` turned into a waiting `ExecCondition=` makes the
-  unit's start job last as long as the wait on every phone where the awaited
-  thing never appears.** #903's 10 s wait is free on a normal boot, but on a 7
-  Pro whose AoC start was skipped it holds `multi-user.target`, and the units
-  ordered after it (`omamobile-boot-success`, the camera start), for 10 s.
-  *Check:* list the unit's `WantedBy=` targets and `git grep -n
-  'After=.*<target>'` over the device packages; name the phones and boots
-  where the wait runs to its end; reproduce the line with `systemd-run --user
-  -p ExecCondition=...` (it also shows whether systemd leaves the shell's
-  `$(...)` alone). Extends L-467 and L-670. *From:* #903, round 63,
-  2026-11-20.
-- **L-1054. A redraw flag set on every loop pass is traced through the output
-  that has its own wake-up source.** #771's countdown sets `dirty` each pass,
-  meant for a 500 ms poll timeout; on DRM the page-flip event wakes the poll,
-  so the loop runs at the flip rate, and the tests' memory output has no such
-  event. *Check:* for each `dirty = 1` outside an event handler, list the fds
-  in the `poll` set and ask which of them the draw itself makes readable.
-  Extends L-454 and L-618. *From:* #771, round 63, 2026-11-20.

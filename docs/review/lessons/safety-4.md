@@ -3,6 +3,37 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-662. An exception clause in a tightening rule is read as a
+  permission.** #601's "never … outside a test that ends in a reboot" licensed
+  that test on every phone the bullet covers, the reference phone it opens
+  with included. *Check:* for each "except", "outside" or "unless" a PR adds
+  to AGENTS.md, name who may use the exception and on which phone. Extends
+  L-224 and L-284. *From:* #601, round 49, 2026-11-10.
+- **L-661. A rule that forbids passing a guard is written on the effect and
+  names every path round it.** #601's AGENTS line forbade `systemctl suspend
+  -i`, while `rtcwake -m` and a write to `/sys/power/state` skip sleep
+  inhibitors entirely, as `omamobile-sleep`'s header on main says. *Check:*
+  for a new "never pass X" line, `git grep` the guard's name and the mechanism
+  (`/sys/power/state`, `rtcwake`, `--ignore-inhibitors`) for other ways past
+  it. Extends L-297. *From:* #601, round 49, 2026-11-10.
+- **L-660. "Writes nothing to storage" in a rule or a prompt is checked
+  against where the bootloader keeps the state, and a slot-flag change is
+  walked for both slots.** On our Pixels the slot flags live in `devinfo`, so
+  `fastboot --set-active` is a `devinfo` write by the bootloader; #639's rule
+  also named only slot B's mark, while its last `--set-active` is on stock's
+  slot. *Check:* grep RELEASES and the device notes for where the flag is
+  stored, write "flashes and erases nothing", and list both slots' flags after
+  each `--set-active` and what next marks each. Extends L-36, L-261 and L-363.
+  *From:* #639, round 49, 2026-11-10.
+- **L-659. A default-on descriptor key for a phone-changing step reaches every
+  descriptor the tool accepts, and a guarded phone may be kept out only by an
+  unrelated refusal.** #639's `BOOTLOADER_SLOT_PROBE` default covered ten
+  devices; the 9a was out only because its descriptor has no `SOC_*` key.
+  *Check:* run the tool's early refusals (`BOOT_METHOD`,
+  `SOC_IDS`/`SOC_COMPATIBLE`) over `device/*/device.conf`, list who passes,
+  name for each phone with an "ask first" rule the refusal that keeps it out,
+  and prefer opt-in after an attended run. Extends L-44, L-444 and L-601.
+  *From:* #639, round 49, 2026-11-10.
 - **L-658. A check that measures a hazard by doing the hazardous thing is
   reviewed as that thing.** #639's installer read the other slot's bootloader
   version by setting that slot active and restarting into its bootloader, the
@@ -386,36 +417,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   *Check:* for each device that reads the new signal, name the run that
   exercised the newly allowed path there, and ask for it before merge.
   Extends L-377. *From:* #403 with #372, round 39, 2026-11-03.
-- **L-445. A plan step that relaxes an attended rule is checked against the
-  plan's own earlier rules and runbook header, not only AGENTS.** #409
-  labelled two 9a sleep series "unattended" 350 lines below the same plan's
-  "unattended sleep stays off". Changing that rule is the maintainer's
-  decision, not a plan edit. *Check:* `grep -n -i 'attended\|unattended'`
-  across the plan and AGENTS for every new step. Extends L-224 and L-339.
-  *From:* #409, round 39, 2026-11-03.
-- **L-451. Two refusals in one installer are walked together from the
-  starting state each one addresses.** #383's "sideload the full OTA twice"
-  leaves stock on slot B, which #352 then refuses, and #352's own suggested
-  fix (`flash-all` on slot A) writes bootloader and radio, which §3.1
-  forbids. *Check:* for each new refusal, follow its suggested fix through
-  the installer's other refusals and the safety rules from the state it
-  starts in. Extends L-256. *From:* #352 with #383 (commit review), round
-  39, 2026-11-03.
-- **L-456. A register read added to an unattended series is a first probe,
-  however safe the single read was.** #409's HSI2 sysreg read through
-  `/dev/mem` passed once after a sleep-free boot, then ran after every wake
-  and reset the palmtop twice (the block's clock can be gated after resume).
-  *Check:* `git log -p` on a PR's bring-up scripts for `/dev/mem`, `mmap`,
-  `devmem` and `debugfs/regmap`, even in commits a later one reverts, and
-  ask for one attended read in each new state (after a wake, after a reset)
-  before it goes into a loop. Extends L-199. *From:* #409, round 40,
-  2026-11-04.
-- **L-457. A device PR that edits a file a sibling's test keeps identical
-  also edits the reference phone.** #436 widened lynx's devinfo layout
-  check, and lynx's `test/all` compares its `omamobile-bootctl.c` with
-  cheetah's, so the 7 Pro's copy changed too, and raven's third copy drifted
-  silently. *Check:* for every touched file, `git grep -l "<path>"
-  packages/*/test/all` and `git ls-tree -r origin/main | grep <basename>`;
-  prefer a compile-time or descriptor switch that keeps the shared copy and
-  the 7 Pro's binary unchanged. Extends L-8 and L-64. *From:* #436, round
-  41, 2026-11-05.

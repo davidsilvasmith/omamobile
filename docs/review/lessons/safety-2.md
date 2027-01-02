@@ -3,6 +3,32 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1241. A sensor daemon that gains an actuator in a later commit of the
+  same PR is re-read as an actuator, its default included.** #931's
+  `omamobile-hotdog-sar` arrived as "nothing is sent to the modem", and two
+  commits later it sent the modem a SAR state and Wi-Fi a power limit from a
+  unit started at boot. *Check:* for a new daemon in a device PR, `git log -p
+  <first reviewed head>..<head> -- <the daemon>` for added `sendto`,
+  `subprocess.run`, `iw `, `qmicli` and QMI service ids; list each with its
+  default and the unit's wants link, and put any radio change that is on by
+  default to the maintainer (L-137, L-1125). *From:* #931, round 71,
+  2026-11-28.
+- **L-1200. A "microphone off" switch built on device-node permissions is
+  checked against the root daemons that open the same PCM.** #1066 locks every
+  capture PCM away from the session, while the 7 Pro's phone service, running
+  as root, opens the AoC capture PCM itself for every call, so a call with the
+  switch "off" still carries the microphone. *Check:* `git grep -n
+  'snd_pcm_open\|hw:{\|arecord\|CapturePCM' origin/main -- packages` outside
+  the session's own audio, and for each hit read the unit's `User=`; a root
+  holder is either made to honour the switch or named in the switch's text.
+  Extends L-1128 and L-608. *From:* #1066, round 69, 2026-11-26.
+- **L-1199. A privacy fix that keeps the old source as a fallback is read for
+  when the fallback runs and what it gives with no input.** #1073's Bluetooth
+  address used `systemd-id128` as asked, but fell back to `sha256` of the
+  serial, and of the empty string when there is none, which gives every such
+  device one address. *Check:* for each `|| fallback` around an identifier,
+  run the fallback with its input absent and print the result. Extends L-563.
+  *From:* #1073, round 69.
 - **L-1198. A fetch tool's docstring that says "verifying" is read against the
   code before a PR adds a security component through it.**
   `tools/alpine-fetch.py` says "verifying checksums" and compares sizes only,
@@ -384,34 +410,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   times in UTC beside the maintainer's last comment; and answer quickly,
   because an unanswered question ages into a decision. Extends L-557, L-694
   and L-486. *From:* #714, round 63, 2026-11-20.
-- **L-1018. A request that makes a modem write its own NV is treated like a
-  Linux write to NV: the code that sends it checks the partitions are
-  read-only itself.** #933's `ENGINE_UNLOCK` relied on another package's
-  `rmtfs -r`. *Check:* grep a Qualcomm port for QMI or AT requests that set
-  modem state (`SET_`, `--dms-`, `--nas-set`, `--loc-set`), and for each find
-  the `ro` check by `PARTNAME` before it. Extends L-458 and the AGENTS NV
-  rule. *From:* #933, round 63, 2026-11-20.
-- **L-1013. An experiment that leaves hardware in a hand-set state holds a
-  sleep inhibitor, and a default-on auto-sleep makes that a rule.** #926's
-  twelve switched-off power domains went through an unplanned 42-minute
-  auto-sleep that was first taken for a hang. *Check:* for a runbook or
-  README that changes a rail, domain or clock by hand, look for
-  `systemd-inhibit --what=sleep --mode=block` (or the auto-sleep toggle off)
-  before the first change on a phone whose package ships
-  `auto-sleep-default`. Extends L-746. *From:* #926 with #912, round 63,
-  2026-11-20.
-- **L-1012. A kernel module that reaches a protected block past the driver's
-  own tables is a rule question even when AGENTS' wording says
-  "userspace".** #926's bring-up modules map the PMU and make the regmap's
-  EL3 write call directly. *Check:* `grep -n
-  'ioremap\|arm_smccc_smc\|writel'` over the `.c` files of any PR that adds
-  a bring-up module under `device/*/bringup/`, compare each address with
-  AGENTS section 1's blocks (PMU, AoC, modem BAR, GSA pinctrl), and send it
-  to the maintainer apart from the docs verdict. Extends L-2 and L-456.
-  *From:* #926, round 63, 2026-11-20.
-- **L-1007. A run row that names a helper script is grepped for the script.**
-  #912's row cited `touch-log.py`, which was in no tree and ran unattended on
-  its first day. *Check:* `git grep -n '<script>' origin/main <head>`; a
-  helper outside the tree is asked into `device/<x>/bringup/`, and its first
-  run is read against the attended-first rule. Extends L-694 and L-109.
-  *From:* #912, round 63, 2026-11-20.

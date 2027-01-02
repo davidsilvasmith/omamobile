@@ -3,6 +3,31 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1081. A change that swaps the key Back sends to one class of window is
+  checked against the states of that window where the old key did something.**
+  #582 sends Alt+Left to a browser instead of Escape; Escape also leaves
+  fullscreen and closes in-page overlays, which the test plan (edges, dialog,
+  keyboard) did not name. *Check:* list what the replaced key does in the
+  target app besides the case the PR is about, and put each on the phone run.
+  Extends L-160 and L-722. *From:* #582, round 63, 2026-11-20.
+- **L-1069. A `Condition*=` turned into a waiting `ExecCondition=` makes the
+  unit's start job last as long as the wait on every phone where the awaited
+  thing never appears.** #903's 10 s wait is free on a normal boot, but on a 7
+  Pro whose AoC start was skipped it holds `multi-user.target`, and the units
+  ordered after it (`omamobile-boot-success`, the camera start), for 10 s.
+  *Check:* list the unit's `WantedBy=` targets and `git grep -n
+  'After=.*<target>'` over the device packages; name the phones and boots
+  where the wait runs to its end; reproduce the line with `systemd-run --user
+  -p ExecCondition=...` (it also shows whether systemd leaves the shell's
+  `$(...)` alone). Extends L-467 and L-670. *From:* #903, round 63,
+  2026-11-20.
+- **L-1054. A redraw flag set on every loop pass is traced through the output
+  that has its own wake-up source.** #771's countdown sets `dirty` each pass,
+  meant for a 500 ms poll timeout; on DRM the page-flip event wakes the poll,
+  so the loop runs at the flip rate, and the tests' memory output has no such
+  event. *Check:* for each `dirty = 1` outside an event handler, list the fds
+  in the `poll` set and ask which of them the draw itself makes readable.
+  Extends L-454 and L-618. *From:* #771, round 63, 2026-11-20.
 - **L-1050. A journal query for "the boot in which unit X ran" must not match
   `UNIT=X`: a unit whose `Condition*=` fails logs a skip entry with that field
   on every boot.** #633's first-boot row matched `_SYSTEMD_UNIT=... +
@@ -387,26 +412,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   with the device absent, and run the calling function from base and head with
   the reference phone's values. Extends L-14, L-468 and L-280. *From:* #874,
   round 60, 2026-11-17.
-- **L-805. `cmd /proc/self/...` in a script reads the child's file, not the
-  script's.** Both vendor runners recorded `awk ... /proc/self/status`, so
-  `ns.pid` named a dead process since they were written, and every reader
-  failed closed or, after PID reuse, could enter another process's namespaces.
-  *Check:* `git grep -n '/proc/self' -- packages tools bin` for an external
-  command (awk, cat, sed, grep, readlink) reading it where the shell's
-  identity is meant; a builtin `read ... < /proc/self/...` or `$BASHPID` is
-  the shell. Then list the file's readers (L-623). *From:* #865 and #864 with
-  issue #862, round 60, 2026-11-17.
-- **L-804. A guard that returns 0 when it can't find its target hides a
-  feature that never ran.** `modem_nv_capture`'s `kill -0 "$pid" || return 0`
-  was written for "the profile isn't running" and also swallowed "the PID file
-  is wrong" for two weeks. *Check:* for each silent early return in a stop or
-  timer path, ask which log line tells "nothing to do" from "couldn't look",
-  and whether any run on a phone ever showed the positive line. Extends L-434
-  and L-440. *From:* #864, round 60, 2026-11-17.
-- **L-799. A "release and retry" for an answer the network may always give
-  needs a bound.** #837 releases an IPv6-only bearer and retries on a backoff
-  that never ends; on an IPv6-only network that is a setup and a release every
-  30 minutes for the whole boot, each holding the daemon's loop. *Check:* for
-  each new retry, name the condition under which the retried answer never
-  changes and count the calls per hour then. Extends L-302 and L-502. *From:*
-  #837, round 60, 2026-11-17.

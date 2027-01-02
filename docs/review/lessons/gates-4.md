@@ -3,6 +3,27 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-194. A review's clone goes on disk, and a gate's worktree is sparse:
+  the scratch `/tmp` is a 16 GB tmpfs shared by every parallel review.** A
+  `--depth 60` clone of the SM8150 tree for #52 and three full checkouts of
+  omamobile (about 1 GB each, `phone/screenshots` and all) each filled
+  it, and a command of another review lost its output. *Check:* `df -h` the
+  scratch volume before any clone or build over a few hundred MB; trees go
+  under `~/android/mainline/wt-review-<topic>`; a gate's checkout is `git
+  worktree add --no-checkout --detach`, `git sparse-checkout set --cone bin
+  device initramfs tests packages/<the ones the tests compare>`, `reset
+  --hard` (3.5 MB, and `tests/storage-guard`, `tests/simplefb-trigger` and
+  the package tests all run from it). *From:* #52, round 21.
+- **L-195. A follow-up round re-gates the merge first, even when the new
+  commits only touch docs, because the base moves under the PR between
+  rounds.** #82's first review found "none of the moved commits touch
+  `bin/omamobile`"; four hours later the Pixel 6 Pro port had landed in
+  `initramfs_config`, the PR went `CONFLICTING`, and that means no CI at all
+  (L-165). *Check:* `gh pr view N --json mergeable` and `git merge-tree
+  --write-tree origin/main <head>` at the start of every round; on a
+  conflict, resolve it in a scratch worktree, run the suites and the cheetah
+  comparison on the result, and hand the contributor the resolution. Extends
+  L-34, L-73 and L-165. *From:* #82, round 20.
 - **L-214. Stacked or un-rebased heads are gated on today's main and the
   combined tree, not pairwise.** #87's CI failed on a compatible that its
   sibling #86 documents (merged, zero messages); #72, left un-rebased while

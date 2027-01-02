@@ -3,6 +3,29 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-805. `cmd /proc/self/...` in a script reads the child's file, not the
+  script's.** Both vendor runners recorded `awk ... /proc/self/status`, so
+  `ns.pid` named a dead process since they were written, and every reader
+  failed closed or, after PID reuse, could enter another process's namespaces.
+  *Check:* `git grep -n '/proc/self' -- packages tools bin` for an external
+  command (awk, cat, sed, grep, readlink) reading it where the shell's
+  identity is meant; a builtin `read ... < /proc/self/...` or `$BASHPID` is
+  the shell. Then list the file's readers (L-623). *From:* #865 and #864 with
+  issue #862, round 60, 2026-11-17.
+- **L-804. A guard that returns 0 when it can't find its target hides a
+  feature that never ran.** `modem_nv_capture`'s `kill -0 "$pid" || return 0`
+  was written for "the profile isn't running" and also swallowed "the PID file
+  is wrong" for two weeks. *Check:* for each silent early return in a stop or
+  timer path, ask which log line tells "nothing to do" from "couldn't look",
+  and whether any run on a phone ever showed the positive line. Extends L-434
+  and L-440. *From:* #864, round 60, 2026-11-17.
+- **L-799. A "release and retry" for an answer the network may always give
+  needs a bound.** #837 releases an IPv6-only bearer and retries on a backoff
+  that never ends; on an IPv6-only network that is a setup and a release every
+  30 minutes for the whole boot, each holding the daemon's loop. *Check:* for
+  each new retry, name the condition under which the retried answer never
+  changes and count the calls per hour then. Extends L-302 and L-502. *From:*
+  #837, round 60, 2026-11-17.
 - **L-798. A wait removed for one case is checked against the reason the wait
   was added, in that case.** #837 dropped SleepHold's 10 s grace when Wi-Fi is
   off; the class's docstring says the grace exists because traffic at a wake
@@ -336,13 +359,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   *Check:* run the block with `sh -c 'exit 3'` and `kill -TERM $$` in place
   of the daemon; only `|| true` or `set +e` in the group survives. Extends
   L-14. *From:* #70, round 20.
-- **L-417. A tests-only switch added to shipped safety code is proved inert by comparing syntax trees, not by reading the diff.** On #327, main and head were parsed with `ast`, the hook removed and `if hook: ... else: X` replaced by `X`, and `ast.dump` compared (identical). *Check:* do that for any `os.environ.get(...)` switch in a watchdog or limit path; list every unit, `EnvironmentFile=` and drop-in that could set it, and what happens when the switch's command fails. *From:* #327, round 38, 2026-11-02.
-- **L-418. A flaky test moved onto a synthetic clock is checked for each case's end state, not its exit status.** "Doesn't mute" cases pass whenever the event never lands. *Check:* run the suite with its keep switch (`KEEP=1` on #327) and read the end state of every case whose timing changed. Extends L-346. *From:* #327, round 38, 2026-11-02.
-- **L-419. A "checked again afterwards" step in a safety tool is mutation-tested.** Removing `nv-backup`'s post-copy re-probe left its test green. *Check:* delete each safety re-check in turn and run the test; one no test notices needs a fixture that changes state between the two checks. Extends L-102. *From:* #326, round 38, 2026-11-02.
-- **L-453. A parallel test runner writes each result atomically and accounts
-  for every job it started.** #410's `echo $? > NAME.rc` could be read empty
-  by a concurrent reporter, which printed `not ok` and deleted the real
-  result, and a suite whose subshell died before writing was never counted,
-  so the run passed. *Check:* results are written temp-then-rename, and the
-  final tally compares the results with the list of jobs started. *From:*
-  #410, round 39, 2026-11-03.

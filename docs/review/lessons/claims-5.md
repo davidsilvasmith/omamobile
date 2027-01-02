@@ -3,6 +3,55 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-593. A negative record that drops earlier positive facts is diffed
+  against the contributor's earlier versions.** Asked to "record what
+  happened", #330 rewrote a section as "not established", dropping a verified
+  15-partition compare and the NV `ro=1` observations its first version had.
+  *Check:* `git show <first version>:device/<x>/STATE.md` (or the old NOTES)
+  for every fact the new paragraph calls unknown, and hand back the ones they
+  already had (here the `backup-stock` list answered "is `logdump` backed
+  up"). Extends L-198 and L-313. *From:* #330, round 45, 2026-11-08.
+- **L-594. A PR description's "retaining … sign-offs" is checked per commit.**
+  Kernel #219 and #220 both claimed it, and neither held. *Check:* `git log
+  --format='%an%n%(trailers:key=Signed-off-by)'` over the PR's commits against
+  the upstream originals. Extends L-29 and L-216. *From:* kernel #219 and
+  #220, round 45, 2026-11-08.
+- **L-595. A fix for a host-side prompt is tested on that host.** #510 was
+  tested from a Linux laptop for a macOS "Allow accessories" prompt, and it
+  keeps the random first enumeration the prompt may key on. *Check:* ask for a
+  run on the reporter's OS with the reporter's setting, or reword the claim to
+  what was measured. Extends L-29. *From:* #510, round 45, 2026-11-08.
+- **L-596. "Stock" line numbers are checked against Google's file at the
+  branch named.** #514 cited `modem_ctrl_s5100.c:874-903` and `:990-991` from
+  a third-party copy of the shusky tree; Google's
+  `android-gs-shusky-6.1-android16` file has those functions at 906-933 and
+  1022-1027. *Check:* fetch the file from android.googlesource.com
+  (`?format=TEXT | base64 -d`), grep the function names, and give the
+  contributor the right lines. Extends L-76 and L-412. *From:* #514, round 45,
+  2026-11-08.
+- **L-597. A comment that says "the test fails if X" is checked against where
+  X would actually appear.** #493's `allow = a` guard tests our own include
+  file, while the hazard is a line after the include in Waydroid's generated
+  config, which only `verify` sees at start. *Check:* for each hazard a
+  comment names, find the file it would be in and the gate that reads that
+  file. Extends L-540. *From:* #493, round 45, 2026-11-08.
+- **L-647. A flag file for an app from `[omarchy]` is checked against that
+  app's launcher in the signed package.** #542's whole fix rests on
+  `/usr/bin/grok-bot` reading `~/.config/grok-bot-flags.conf`, and on the
+  app's 512 px minimum. *Check:* `pacman -Sp <pkg>` for the URL, download the
+  package and its `.sig` into an empty scratch directory, `gpgv --keyring
+  /etc/pacman.d/gnupg/pubring.gpg <pkg>.sig <pkg>` (name both files: a glob
+  like `*.pkg.tar.*` matches the `.sig` too and reports a BAD signature), then
+  read the launcher and grep the `app.asar` for the claimed constant. Extends
+  L-498 and C-32. *From:* #542, round 46, 2026-11-09.
+- **L-648. A thread reply posted next to a notes commit is compared with the
+  commit, fact by fact, in UTC.** #330's 11-09 entry (08:52Z) said "not
+  compared, not complete, no reply"; the replies at 08:53Z said "matches,
+  complete, reachable", and the record that would land was the older one.
+  *Check:* `git log -1 --format=%cI` on the notes commit against each reply's
+  `createdAt`, then list every fact the reply adds and ask for it in the file.
+  Extends L-109 and L-591. *From:* #330 with #499 and #505, round 46,
+  2026-11-09.
 - **L-649. A tool's documentation isn't a record of a run, and a console that
   ends at the confirm prompt doesn't show the write.** Kodiak's "both slots"
   came from the installer's online description, through the contributor's

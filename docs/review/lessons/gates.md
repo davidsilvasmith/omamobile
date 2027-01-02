@@ -3,6 +3,23 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1589. A new "is this the right password?" helper is run against the real
+  PAM stack for lock-out as well as for the answer.** *Why:* whether wrong
+  guesses count against the lock screen depends on the service's PAM file, and
+  a fake `passwd` can't show it. *Check:* in a container without network, a
+  throwaway user, 30 wrong calls in parallel, then the right one and `faillock
+  --user`; compare the shadow hash before and after. *From:* #1840, round 104,
+  2027-01-02.
+- **L-1577. A regenerated libcamera patch is tried again on the day it is
+  pushed.** *Why:* the one made for #1666 a round earlier already failed on
+  `meson.build`, since every new sensor edits the same list. *Check:* apply
+  main's `prepare()` list, then `patch -F0 --dry-run`. Extends L-1528. *From:*
+  #1666, round 104, 2027-01-02.
+- **L-1555. "Conflicts resolved" is checked in the files.** *Why:* kernel #507
+  said so twice with the markers still in `qcom.yaml`, and GitHub shows such a
+  branch as mergeable. *Check:* `git grep -nE '^(<<<<<<<|=======|>>>>>>>)'
+  <head> -- $(git diff --name-only <base>...<head>)`. Extends L-389. *From:*
+  kernel #507, round 104, 2027-01-02.
 - **L-1524. A local suite started in the background ignores SIGINT, and a test
   that interrupts its own child then fails.** *Why:* `tests/install-phone`
   failed on two pull requests at "an interrupt on the other slot's screen";
@@ -392,23 +409,4 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   into scratch, `cc` each with and without the PR's `-D`, loop over generated
   images with each binary on its own copy, and print only the cases where
   status or bytes differ. Extends L-664, L-457 and L-8. *From:* #1011, round
-  66, 2026-11-23.
-- **L-1148. Two open PRs that each change a generator's output format are
-  merged together in review, and the generator's own `--check` modes run on
-  the merge.** #952 finds the end of the generated header by one exact line,
-  which #977 rewraps; each PR is green with main, `merge-tree` reports only
-  two docs conflicts, and the combination fails `--check-xkb` with a
-  `ValueError`. *Check:* for open PRs touching one generator (`gh pr list
-  --json files`), `git merge --no-commit` the heads in a scratch worktree and
-  run every check mode the generator has; look for `.index("<literal line>")`
-  against text another PR rewrites. Extends L-721 and L-478. *From:* #952 with
-  #977, round 66, 2026-11-23.
-- **L-1147. A contributor's "the gate rejects the prefix upstream uses" is
-  checked against the regex and upstream's log, and fixed in the tool.**
-  Kernel #279's author kept `PM/devfreq:` because `kernel-pr-check` refuses
-  `PM / devfreq:`, which 68 of the last 80 `drivers/devfreq` commits in `v7.0`
-  use. *Check:* read the subject rule in `tools/kernel-pr-check`, and `git log
-  --oneline -80 <upstream tag> -- <dir> | sed 's/^[0-9a-f]* //' | cut -d: -f1
-  | sort | uniq -c`; a mismatch is a tool finding for the maintainer, not a
-  request to the author. Extends L-30 and L-452. *From:* kernel #279, round
   66, 2026-11-23.

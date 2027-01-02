@@ -3,6 +3,54 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-204. A contributor's reading of a vendor log is re-derived from the
+  vendor driver's sequence before it becomes a premise.** "Stock's very
+  first cold cycle already passes auth" on issue #36 stood for a day; cnss2's
+  probe powers on, enumerates and powers off before the first BHI, and
+  `wlan_buck_enable` logs `Enter` on every power-on, so the timing was most
+  likely measured from the second cycle. *Check:* find the one-per-boot line
+  (`BUCK GPIO: [0]` and `drive it HIGH`) and count the power-on lines before
+  the event. Extends L-61 and L-190. *From:* issue #36, round 21 (C-8).
+- **L-218. A filter that printed nothing doesn't show an address was
+  unreserved.** `grep fac00000 /proc/iomem` can't match a range that only
+  contains it. *Check:* the enclosing range (`awk` on the bounds), or another
+  read; don't hold a PR to a capture that no longer exists. *From:* #82,
+  round 22.
+- **L-219. A promise made in one thread is checked in the PR meant to keep
+  it.** On #59 the contributor promised `mem_sleep_default=s2idle` in the
+  board bootargs; #80's don't have it. *Check:* before a device's first board
+  PR, grep our earlier threads for that device ("when I post", "bootargs")
+  and list each promise. Extends L-34 and L-183. *From:* kernel #80, round 22.
+- **L-220. A table "from our capture of stock" is looked for in Google's
+  per-device DT repos first.** #84's GPU table is Google's public
+  `gpu_dvfs_table_v2` (tegu's `dts/zumapro` links to a dtsi that includes
+  zuma's), citable by commit. *Check:* follow `dts/<soc>` links in
+  `kernel/devices/google/<device>` and diff the capture against the public
+  dtsi. Extends L-61 and L-177. *From:* kernel #84, round 22.
+- **L-221. Cite the licence a vendor file states.** Google's panel drivers
+  under `google-modules/display/panels` are SPDX MIT, not GPL. *From:* kernel
+  #89, round 22.
+- **L-222. "Driver X has no suspend handling" as a cause is checked against
+  the reference phone's driver for the same role.** #72 blamed nxp-nci's
+  missing PM ops, but st-nci on cheetah has none and suspends. *Check:* `git
+  grep dev_pm_ops` across sibling drivers. *From:* #72, round 22.
+- **L-358. A smoke report's package list is evidence about the tree.**
+  Versions not on main, `*-<codename>` packages or a rebuilt keyring mean an
+  unpublished stack (#200). *Check:* diff the list against
+  `packages/*/version` and ask for the provenance before matrix cells cite
+  it. *From:* #200, 2026-10-31.
+- **L-359. "Owner-authorized" in a contributor's record means the
+  contributor approved their own exception.** #200 recorded a flags-3
+  `vbmeta_b` and a `devinfo` boot-success write as owner-authorized, never
+  approved by the maintainer. *Check:* treat it as a CONTRIBUTING §3.1 event:
+  ask what lifted the guard, for the before/after bytes, and say no further
+  writes without the maintainer's go. *From:* #200, 2026-10-31.
+- **L-360. A promised fix is checked against the head's commit times; named
+  test tags are checked on the remote.** #153's ACPM fix was promised at
+  13:00 with the last commit at 11:55; #157/#158 cite tags absent from the
+  fork. *Check:* `git log -1 --format=%cI <head>` against the promise, and
+  `git ls-remote --tags <fork>`. *From:* kernel #153, #157, #158,
+  2026-10-31.
 - **L-361. A file swap into an older installed package tests the files in
   that old context only.** #193's phone check swapped five files into shell
   0.2.12, 33 versions behind main. *Check:* for a shared package, ask for
@@ -379,52 +427,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   "in review" a cell cites, list the DT nodes the feature needs and `git grep`
   them on the base and the open heads; a node in neither is named in the cell.
   Extends L-149 and L-28. *From:* #494, round 44, 2026-11-08.
-- **L-593. A negative record that drops earlier positive facts is diffed
-  against the contributor's earlier versions.** Asked to "record what
-  happened", #330 rewrote a section as "not established", dropping a verified
-  15-partition compare and the NV `ro=1` observations its first version had.
-  *Check:* `git show <first version>:device/<x>/STATE.md` (or the old NOTES)
-  for every fact the new paragraph calls unknown, and hand back the ones they
-  already had (here the `backup-stock` list answered "is `logdump` backed
-  up"). Extends L-198 and L-313. *From:* #330, round 45, 2026-11-08.
-- **L-594. A PR description's "retaining … sign-offs" is checked per commit.**
-  Kernel #219 and #220 both claimed it, and neither held. *Check:* `git log
-  --format='%an%n%(trailers:key=Signed-off-by)'` over the PR's commits against
-  the upstream originals. Extends L-29 and L-216. *From:* kernel #219 and
-  #220, round 45, 2026-11-08.
-- **L-595. A fix for a host-side prompt is tested on that host.** #510 was
-  tested from a Linux laptop for a macOS "Allow accessories" prompt, and it
-  keeps the random first enumeration the prompt may key on. *Check:* ask for a
-  run on the reporter's OS with the reporter's setting, or reword the claim to
-  what was measured. Extends L-29. *From:* #510, round 45, 2026-11-08.
-- **L-596. "Stock" line numbers are checked against Google's file at the
-  branch named.** #514 cited `modem_ctrl_s5100.c:874-903` and `:990-991` from
-  a third-party copy of the shusky tree; Google's
-  `android-gs-shusky-6.1-android16` file has those functions at 906-933 and
-  1022-1027. *Check:* fetch the file from android.googlesource.com
-  (`?format=TEXT | base64 -d`), grep the function names, and give the
-  contributor the right lines. Extends L-76 and L-412. *From:* #514, round 45,
-  2026-11-08.
-- **L-597. A comment that says "the test fails if X" is checked against where
-  X would actually appear.** #493's `allow = a` guard tests our own include
-  file, while the hazard is a line after the include in Waydroid's generated
-  config, which only `verify` sees at start. *Check:* for each hazard a
-  comment names, find the file it would be in and the gate that reads that
-  file. Extends L-540. *From:* #493, round 45, 2026-11-08.
-- **L-647. A flag file for an app from `[omarchy]` is checked against that
-  app's launcher in the signed package.** #542's whole fix rests on
-  `/usr/bin/grok-bot` reading `~/.config/grok-bot-flags.conf`, and on the
-  app's 512 px minimum. *Check:* `pacman -Sp <pkg>` for the URL, download the
-  package and its `.sig` into an empty scratch directory, `gpgv --keyring
-  /etc/pacman.d/gnupg/pubring.gpg <pkg>.sig <pkg>` (name both files: a glob
-  like `*.pkg.tar.*` matches the `.sig` too and reports a BAD signature), then
-  read the launcher and grep the `app.asar` for the claimed constant. Extends
-  L-498 and C-32. *From:* #542, round 46, 2026-11-09.
-- **L-648. A thread reply posted next to a notes commit is compared with the
-  commit, fact by fact, in UTC.** #330's 11-09 entry (08:52Z) said "not
-  compared, not complete, no reply"; the replies at 08:53Z said "matches,
-  complete, reachable", and the record that would land was the older one.
-  *Check:* `git log -1 --format=%cI` on the notes commit against each reply's
-  `createdAt`, then list every fact the reply adds and ask for it in the file.
-  Extends L-109 and L-591. *From:* #330 with #499 and #505, round 46,
-  2026-11-09.

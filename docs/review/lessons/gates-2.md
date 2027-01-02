@@ -3,6 +3,25 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1148. Two open PRs that each change a generator's output format are
+  merged together in review, and the generator's own `--check` modes run on
+  the merge.** #952 finds the end of the generated header by one exact line,
+  which #977 rewraps; each PR is green with main, `merge-tree` reports only
+  two docs conflicts, and the combination fails `--check-xkb` with a
+  `ValueError`. *Check:* for open PRs touching one generator (`gh pr list
+  --json files`), `git merge --no-commit` the heads in a scratch worktree and
+  run every check mode the generator has; look for `.index("<literal line>")`
+  against text another PR rewrites. Extends L-721 and L-478. *From:* #952 with
+  #977, round 66, 2026-11-23.
+- **L-1147. A contributor's "the gate rejects the prefix upstream uses" is
+  checked against the regex and upstream's log, and fixed in the tool.**
+  Kernel #279's author kept `PM/devfreq:` because `kernel-pr-check` refuses
+  `PM / devfreq:`, which 68 of the last 80 `drivers/devfreq` commits in `v7.0`
+  use. *Check:* read the subject rule in `tools/kernel-pr-check`, and `git log
+  --oneline -80 <upstream tag> -- <dir> | sed 's/^[0-9a-f]* //' | cut -d: -f1
+  | sort | uniq -c`; a mismatch is a tool finding for the maintainer, not a
+  request to the author. Extends L-30 and L-452. *From:* kernel #279, round
+  66, 2026-11-23.
 - **L-1115. A tool that gains a refusal is fed the real inputs it will meet
   before it merges: every released bundle for an installer, the repository's
   own file for a publish tool.** #968's new size refusal was answered for
@@ -395,26 +414,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   the suite with `HOME` and `XDG_*` pointed at an empty scratch directory and
   list it afterwards; run the tool's first lines with both unset. Extends
   L-454 and L-681. *From:* #855, round 60, 2026-11-17.
-- **L-783. A base image pinned by digest under a rolling-release `pacman -Syu`
-  needs a keyring refresh and a named bump step.** The pin fixes the trust
-  root and nothing else; without a refresh the job fails some months later on
-  every PR at once. *Check:* for a digest pin of a rolling distribution's
-  image, find who bumps it (Dependabot, a comment with the command) and
-  whether the first package step updates the keyring. *From:* #853, round 60,
-  2026-11-17.
-- **L-782. A pin of a moving tag is compared with what the tag resolves to
-  today, not only with the release the PR names.** #853 pinned
-  `actions/checkout` to v5.0.0's commit, which is genuine, while `@v5` had
-  been at v5.1.0 for four months, so "no behaviour change" moved CI back three
-  commits, a security default among them. *Check:* `git ls-remote
-  https://github.com/<owner>/<action> 'refs/tags/v<N>*'`: the pinned id is a
-  tag's target in the action's own repository (a fork's commit also resolves
-  under the parent's name) and equals the major tag's target unless the PR
-  says why not; for a container digest, compare with the registry's
-  `docker-content-digest` for the tag and read the index for its platforms and
-  build date. *From:* #853, round 60, 2026-11-17.
-- **L-781. "The builds are run by hand, so there is no test" is checked against
-  the test file's own stand-ins.** `tests/kernel-pr-check` has had a stand-in
-  `make` for `--build` since the device-tree comparison. *Check:* `grep -n
-  'stand-in\|fake' tests/<the tool's test>` before accepting that a path can't
-  be tested. Extends L-454. *From:* #851, round 60, 2026-11-17.

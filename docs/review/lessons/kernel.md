@@ -1,8 +1,164 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Review lessons: Kernel (linux-omamobile) (part 1 of 5)
+# Review lessons: Kernel (linux-omamobile) (part 1 of 6)
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1583. An irqchip flag in shared GIC code is mapped to phones by who has
+  the block and who calls it, before asking for a reference-phone boot.**
+  *Why:* kernel #573 is built for every phone, but the Pixels' GICv3 has no
+  ITS node, and the only PCI caller needs a device with wake on. *Check:* `git
+  grep -l 'arm,gic-v3-its' arch/arm64/boot/dts` and `msi-map` per SoC, then
+  `git grep -n enable_irq_wake drivers/pci`. Extends L-206. *From:* kernel
+  #573, round 104, 2027-01-02.
+- **L-1576. When a contributor suspects one mux write, list every writer of
+  that mux on the same path and search mainline for each.** *Why:* kernel #542
+  suspected SAFE on unregister, while mainline had just fixed the USB write a
+  few lines later. *Check:* `grep -n typec_set_mode
+  drivers/usb/typec/ucsi/*.c`, then the file's log in Linus's tree since our
+  base. Extends L-79. *From:* kernel #542, round 104, 2027-01-02.
+- **L-1575. An optional firmware file added to a shared service's probe is
+  tried missing.** *Why:* q6core's probe now fails without the calibration
+  file, and all sound goes through that service. *Check:* follow
+  `request_firmware()`'s error to the probe's return value. *From:* kernel
+  #569, round 104, 2027-01-02.
+- **L-1574. In an imported driver, each caller's check is compared with what
+  the callee returns on failure.** *Why:* `session_create_v3()` tested for
+  NULL where every failure is an `ERR_PTR`, and working calls never showed it.
+  *Check:* list the functions that `return ERR_PTR`, then grep their callers
+  for `== NULL` and `if (!`. *From:* kernel #569, round 104, 2027-01-02.
+- **L-1573. Amplifier limits from a community tree are compared with the
+  vendor's device tree.** *Why:* 2600 mA against Google's 1800. *Check:* fetch
+  the board's audio dtsi on each Android branch and tabulate every `cirrus,*`
+  value. *From:* kernel #568, round 104, 2027-01-02.
+- **L-1572. "The other path stays as it was" is checked for device tree
+  properties that start to be read.** *Why:* r8q set a property that the old
+  driver ignored. *Check:* for each new property read in a shared driver, `git
+  grep` it over all board files and overlays. Extends L-849. *From:* kernel
+  #568, round 104, 2027-01-02.
+- **L-1571. A mainline commit taken as a backport is searched for later fixes
+  on the list, not only in mainline.** *Why:* kernel #568 carried f29b683543cc
+  exactly, and its fix was posted three weeks later and not merged yet.
+  *Check:* search patchwork for the commit's 12-character id and its subject,
+  in every state, and look for `Fixes:`. *From:* kernel #568, round 104,
+  2027-01-02.
+- **L-1570. A sensor mode "rebuilt from another mode" is diffed against that
+  mode, and every differing byte is derived.** *Why:* on kernel #549 the 13
+  remaining differences could each be computed from binning, crop and timing,
+  which shows more than "the flagged values are gone". *Check:* parse both
+  tables into address/value maps, print the differences, and write the formula
+  beside each. *From:* kernel #549, round 104, 2027-01-02.
+- **L-1569. Before asking what a CPU supply driver leaves to the bootloader,
+  read the platform's SMP bring-up code.** *Why:* in kernel #564 the missing
+  PMIC phase setup looked like a gap until `platsmp.c` turned out to enable
+  all phases already. *Check:* `git grep -n 'VCTL\|phase' arch/arm/mach-qcom`.
+  *From:* kernel #564, round 104, 2027-01-02.
+- **L-1568. `cancel_delayed_work_sync()` is read for the locks its caller
+  holds and the locks the work takes.** *Why:* the imported gauge driver waits
+  under a mutex for a worker that wants the same mutex. *Check:* for each
+  `_sync` cancel, list the callers' locks and the first lock in the worker.
+  *From:* kernel #562, round 104, 2027-01-02.
+- **L-1567. A driver that writes a table index to a register is compared with
+  the vendor's table in order, not only in values.** *Why:* kernel #562's
+  termination table held the right eight values, sorted, and so wrote 50 mA
+  for 100. *Check:* for each `find_closest()` or index-to-register write,
+  print the vendor's array and ours side by side by index. *From:* kernel
+  #562, round 104, 2027-01-02.
+- **L-1566. A board file that lowers an OPP's `required-opps` is checked
+  against the vendor's voltage-corner table for that frequency.** *Why:*
+  kernel #561 moved 450 MHz from turbo to nominal-plus to hide a display
+  fault, while the vendor's table allows only 400 MHz there. *Check:* read the
+  vendor clock driver's fmax table for the SoC (`<corner>, <Hz>` pairs) and
+  compare each overridden OPP; if the corner is too low, ask for the OPP to be
+  deleted instead. *From:* kernel #561, round 104, 2027-01-02.
+- **L-1563. Before a board enables its GPU, every setting above the PLL's
+  minimum rate is worked through the clock driver.** *Why:* on the MSM8917
+  three settings ask GPLL3 for less than its 700 MHz minimum, and a missing
+  post-divider width makes them all run at 700. *Check:* for each setting,
+  find its source in the clock's frequency table, compare with the PLL's
+  range, and check that the post-divider has a `.width`; ask for `clk_rate`
+  from debugfs. *From:* kernel #553, round 104, 2027-01-02.
+- **L-1562. A vendor panel sequence is compared across all the vendor's
+  release branches before extra writes are questioned.** *Why:* the branch
+  named after the phone lacked seven writes that a later branch has. *Check:*
+  fetch the panel file from each release branch and diff the sequences.
+  *From:* kernel #552, round 104, 2027-01-02.
+- **L-1560. A board's LED limit is compared with the vendor's running current,
+  not only its maximum.** *Why:* jeter's 200 mA is Motorola's maximum while
+  stock runs 120 mA, and our torch tile writes 100 % of the limit. *Check:* in
+  the vendor device tree read `qcom,current` beside `qcom,max-current`, and
+  find what the torch tile writes. *From:* kernel #551, round 104, 2027-01-02.
+- **L-1556. When a probe step turns from "fail" to "warn", check what the
+  early return now skips.** *Why:* kernel #545 was asked to warn instead of
+  failing. It kept the `return` after the warning, so a failed write to a
+  register that doesn't matter would skip the two that do. *Check:* for each
+  `dev_warn(); return`, list the writes after it and ask whether any is the
+  point of the function. *From:* kernel #545, round 104, 2027-01-02.
+- **L-1554. When a board file drops a property, look at what the included file
+  then supplies.** *Why:* kernel #507 removed a zero `local-bd-address`, and
+  the tablet inherited a fixed address from the common file, the same on every
+  unit. *Check:* `git grep -n '<property>' <head> -- <every included .dtsi>`,
+  or read the property in the built DTB. *From:* kernel #507, round 104,
+  2027-01-02.
+- **L-1553. A new binding's compatible is compared with the driver's match
+  table and with the board file in the sibling PR.** *Why:* kernel #501's
+  binding said `renesas,`, its driver and kernel #507 said `isil,`, and CI was
+  green because no board in the PR used the chip. *Check:* `git grep -h
+  'compatible = "' <head> -- <driver>` beside the binding's `const`/`enum`,
+  and grep the sibling heads' DTS for the part number. *From:* kernel #501,
+  round 104, 2027-01-02.
+- **L-1552. When one field of a vendor recovery path turns out wrong, compare
+  the whole recovery path, object by object.** *Why:* on kernel #487 the
+  render target fix was right, and the free-list reset a few functions away
+  missed three fields that the vendor clears. *Check:* list every assignment
+  the vendor makes per object in its reset functions and find each one in our
+  driver by offset, not by name. *From:* kernel #487, round 104, 2027-01-02.
+- **L-1551. A sleep test shorter than the board's watchdog timeout does not
+  show that the phone can sleep.** *Why:* on kernel #421 both watchdogs kept
+  counting in s2idle, and the local kernel had its own watchdog changes.
+  *Check:* compare the longest sleep with `timeout-sec` of every enabled
+  watchdog node, and ask who stops or feeds them. *From:* kernel #421, round
+  104, 2027-01-02.
+- **L-1550. A thermal zone on a block that can be powered off is checked for
+  what its `get_temp` returns while the block is off.** *Why:* any error other
+  than "no reading yet" makes the thermal core disable the zone for good after
+  about two minutes of back-off, critical trip included, and a short test
+  never shows it. *Check:* read the driver's error returns against
+  `thermal_zone_recheck()`, and ask for the zone's `mode` after five idle
+  minutes. *From:* kernel #419 and #422 (found by jemmel), round 104,
+  2027-01-02.
+- **L-1547. A renumbering rule ("old id plus an offset") is checked over the
+  whole published list, not over the two ends.** *Why:* on kernel #394 a short
+  script compared all 208 command ids and 42 structures in both headers, which
+  settled what two spot checks could not. *Check:* parse both headers, apply
+  the driver's rule, print every mismatch and every id missing on one side.
+  *From:* kernel #394, round 104, 2027-01-02.
+- **L-1546. Google's tree can hold two regulator lists for related PMICs; find
+  the one the driver uses before calling an index wrong.** *Why:* LDO19M is 28
+  in `pmic_service.h`'s "morro" list and 31 in `da9188-regulator.c`; the
+  driver's 0x1f is the second and right. The review nearly called it a bug.
+  *Check:* follow the index from the regulator's `desc->id` to the request.
+  *From:* kernel #397, round 104, 2027-01-02.
+- **L-1545. A `Fixes:` tag that names a commit of the same pull request
+  dangles after the merge.** *Why:* a rebase merge on GitHub gives every
+  commit a new hash. *Check:* `git merge-base --is-ancestor <hash> <base>` for
+  every `Fixes:` line; if it fails, fold the fix or drop the line. *From:*
+  kernel #392, round 104, 2027-01-02.
+- **L-1544. A driver that requests firmware in `phy_power_on()` also does it
+  in noirq resume.** *Why:* the firmware cache holds only files that were
+  found, so a missing file means a filesystem lookup with the storage
+  suspended. *Check:* trace every caller of the function that calls
+  `request_firmware()`. *From:* kernel #367, round 104, 2027-01-02.
+- **L-1543. In DesignWare PCIe glue, follow the second suspend after a failed
+  resume.** *Why:* `dw_pcie_resume_noirq()` tears down on failure but leaves
+  `pci->suspended` true, so the next suspend runs `deinit` again and the PHY
+  counts go negative. *Check:* does the glue's suspend return early when
+  `pci->suspended` is set? *From:* kernel #367, round 104, 2027-01-02.
+- **L-1542. Compare register names, not only values, with the vendor's GPL
+  header.** *Why:* in kernel #367 every value was right, but nine names were
+  invented (an "interrupt enable" was a flush time, `INIT_DONE` was another
+  bit), which also showed that no source had been cited. *Check:* look each
+  offset up in Google's source and put both names side by side. *From:* kernel
+  #367, round 104, 2027-01-02.
 - **L-1506. Each mode of a camera sensor driver is compared with the named
   source on its own, and comments are searched for vendor names.** *Why:* this
   driver came from a GPL tree with its authors kept, and only one added mode
@@ -264,163 +420,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   firmware query, walk two events in a row before the first is handled, and see
   what the second one finds. *From:* kernel #464, round 98, reported by
   Somnius, 2026-12-24.
-- **L-1395. A suspend callback that returns an error when its device isn't
-  working is checked for the device that never works again.** *Why:* #390's
-  `-EBUSY` guard is right during setup and stops the whole phone from sleeping
-  after a failure. *Check:* for each new error return in a suspend path, name
-  the state that causes it and what ends that state. *From:* kernel #390, round
-  98, 2026-12-24.
-- **L-1394. A property write that queues work is checked against the unwind
-  order.** *Why:* devm cancelled the poll before the supply went, so a write
-  re-armed it. *Check:* for each `mod_delayed_work` or `schedule_*` in
-  `set_property`, find the cancel and the unregister and which comes first; ask
-  for `disable_delayed_work_sync` or a gate flag. *From:* kernel #479, round
-  98, 2026-12-24.
-- **L-1393. A new power-supply attribute is checked against every script that
-  tests for its presence.** *Why:* `[[ -w charge_control_end_threshold ]]` in
-  the 9a's package switched to a branch that never lifts an inhibit. *Check:*
-  `git grep -n '<attribute>' origin/main -- packages` in omamobile, then run
-  each hit on a stand-in sysfs with and without the file, from the state a
-  crash leaves. *From:* kernel #479, round 98, 2026-12-24.
-- **L-1392. A node that describes something an older comment calls "not
-  described yet" is grepped for that comment.** *Why:* `mfc`'s comment relied
-  on `pd_mfc` being absent. *Check:* `git grep -n '<label>' <head> -- <dtsi>`
-  for every new label. *From:* kernel #478, round 98 (found by Somnius),
-  2026-12-24.
-- **L-1391. A new power domain "like gs101's" is compared with that SoC's own
-  power-off sequence, not only its offset.** *Why:* k#478's twelve offsets were
-  right, but Google's zuma table clears `CMU_*_CONTROLLER_OPTION` before
-  `CONFIGURATION`, which gs101's doesn't for g2d and mfc, and the driver has no
-  such step. *Check:* in kernel/google-modules/soc/gs, diff `<block>_off[]` in
-  `cal-if/<soc>/flexpmu_cal_local_<soc>.h` with gs101's; list each extra write.
-  *From:* kernel #478, round 98, 2026-12-24.
-- **L-1390. A cleanup added to a retry loop is followed out of the loop's last
-  failure as well.** Kernel #474's loop cleans up between attempts and breaks
-  before the cleanup on the last one, so the next suspend does it; a guard
-  placed in the loop would have left that second path open. *Check:* for each
-  error return of the retried call, write down what is still allocated, then
-  list every caller of the cleanup function (`git grep -n '<cleanup>('`), the
-  next suspend and the driver's remove included, and ask for the check inside
-  the cleanup. Extends L-776 and L-727. *From:* kernel #474, round 98,
-  2026-12-24.
-- **L-1389. The words "confined" and "isolated" next to a restricted DMA pool
-  are checked against the reference phone's own comment on its pool.** Kernel
-  #473's binding, comment and message said the pool confines a bus-master
-  chip's DMA; it only places Linux's buffers, as `gs201-cheetah.dts` says at
-  `wifi_dma_pool`, and our own comment on #255 had said the chip "can reach
-  only the memory we give it". *Check:* `git grep -n -i
-  'confine\|isolat\|protect' <head> -- <the files>` and the commit messages,
-  and for each hit name what enforces it (an IOMMU, an S2MPU, or only the
-  allocator). Extends L-905 and L-777. *From:* kernel #473, round 98,
-  2026-12-24.
-- **L-1369. A sysfs or module-parameter knob over `clk_set_rate()` is checked
-  for what the writer is told.** The clock core drops the driver's `set_rate`
-  error and skips the call when the cached rate matches, so the write reports
-  success either way. *Check:* read `clk_change_rate()` and
-  `clk_core_set_rate_nolock()` on the base, then ask for a refresh before and a
-  read-back after. *From:* kernel #466, round 97, 2026-12-23.
-- **L-1357. Panel sequences taken from a phone's dtbo are compared by script
-  with the vendor's public panel file, timing by timing.** *Why:* OnePlus's
-  file holds four timings whose HBM sequences differ in two bytes and their
-  waits; only the 1440x3120 90 Hz one matches, which also proves the right one
-  was taken. *Check:* parse each `qcom,mdss-dsi-*-command` array into type,
-  wait and payload, diff the payloads against the driver's writes for every
-  timing, and name the one that matches. Extends L-412. *From:* kernel #470,
-  round 96, 2026-12-23.
-- **L-1356. A driver's "turns itself off" promise is walked through a failed
-  off, including what the userspace client does next.** *Why:* kernel #470
-  keeps `hbm` set after a failed off sequence, then cancels the timer, the
-  timed work does not retry, the backlight ignores writes while `hbm` is set,
-  and the bridge forgets HBM was on, so one failed DSI write leaves an OLED at
-  full brightness. Order checks alone (re-arm, cancel, remove) pass. *Check:*
-  for each delayed "off" work, make the off command return an error in both
-  callers (the attribute and the work), and list what is still queued, what the
-  state flag blocks, and whether the client writes "off" again. Extends L-332
-  and L-302. *From:* kernel #470 with #931, round 96, 2026-12-23.
-- **L-1355. For a PIO timeout, ask for the FIFO level at the timeout before
-  asking for boots.** *Why:* on kernel #204 we asked for A/B boots with one
-  amplifier held back, though the other already loaded cleanly on every logged
-  boot; the level the driver never reads says in one failure whether the
-  transfer or only its interrupt was lost. *Check:* find the early return on
-  the wait (`git grep -n -A2 wait_for_completion_timeout <driver>`), and name
-  the status register that separates "didn't finish" from "finished, no
-  interrupt". Extends L-440 and L-687. *From:* kernel #204, round 96,
-  2026-12-23.
-- **L-1331. "Ported from" in a commit body is checked against the author and
-  sign-off lines.** The sign-off gate passes when one person signs everything,
-  so 77 ported commits with the original author dropped came through as ok.
-  *Check:* `git log -i -E --grep='(ported|imported|cherry-picked) from'` and
-  compare each hit's author and `Signed-off-by` with the source's. *From:*
-  kernel #458, round 95, 2026-12-22.
-- **L-1330. An opt-in property on one device is checked in the other driver
-  that acts on it.** Kernel #465 gates the AK7375's half on
-  `omamobile,powered-with-sensor`, but the sensor driver powers any
-  `lens-focus` target, so the 7 Pro's ultrawide changed too and the description
-  didn't list it. *Check:* for each new opt-in DT property, grep every driver
-  the PR touches for the code that serves it, and grep
-  `device/cheetah/overlays` for the phandle that reaches it. *From:* kernel
-  #465, round 95, 2026-12-22.
-- **L-1329. New gates in a clock driver's shared table are writes on every
-  phone of that SoC, whatever the device tree uses.** Kernel #460 said its USI1
-  clocks "don't change any other board", while `CLK_IS_CRITICAL` and the
-  manual-mode list act at registration on the Pixel 9a too. *Check:* for each
-  id added to a `samsung_gate_clock` table or a `clk_regs` list, list the
-  boards that bind that CMU, and ask whether the read-only list serves the
-  bootloader-owned case. Extends L-206 and L-384. *From:* kernel #460, round
-  95, 2026-12-22.
-- **L-1328. A pin drive value taken from a stock file is decoded through the
-  vendor's header.** #459 had 2 (X3) where the vendor's dtsi says X1 (0), while
-  the sibling pull request used the same scale correctly. *Check:* fetch
-  `include/dt-bindings/pinctrl/<soc>.h` and map each `DRV_Xn`. Extends L-388.
-  *From:* kernel #459 with #460, round 95, 2026-12-22.
-- **L-1327. A "not set yet" state in a limit-setting driver is checked against
-  what a warm reset leaves in the chip, not only against a cold boot.** Kernel
-  #450's `temp_range < 0` meant "the bootloader's voltage is in place", while
-  its own message said a reset that skips `.shutdown` leaves the driver's 4.48
-  V there. *Check:* for each "before the first X, nothing changes" branch, list
-  the register values probe can find (bootloader's, this driver's raised one,
-  its hold), and walk each with X never arriving. Extends L-1138 and L-1294.
-  *From:* kernel #450, round 95, 2026-12-22.
-- **L-1326. A poll moved to a freezable workqueue is read for what stays
-  programmed while it is frozen.** Kernel #442's fix is right for the bus, but
-  it leaves the charger's input limit as it was before the sleep, while the pad
-  can restart at a lower profile. *Check:* for each work item a fix makes
-  freezable, list the hardware state it keeps current (a limit, a mode), say
-  who corrects it during a sleep, and put a read of it at each wake into the
-  phone test. Extends L-367. *From:* kernel #442, round 95, 2026-12-22.
-- **L-1298. A poll that treats a failed bus read as "the part has gone" is
-  checked for what one bad read does, and for the bus's own suspend window.**
-  Kernel #442's 2 s poll ran on `system_wq` and stopped itself after one error,
-  while `i2c-exynos5` refuses transfers from `suspend_noirq` to `resume_noirq`;
-  a phone asleep on a pad could end up not charging, and three clean lift-offs
-  awake could not show it. *Check:* for each new `delayed_work` that does I2C
-  or SPI, read which workqueue it is on, `git grep -n 'mark_adapter_suspended'
-  drivers/i2c/busses/<host>`, and what re-arms the work after an error. Extends
-  L-861 and L-332. *From:* kernel #442, round 94, 2026-12-21.
-- **L-1297. A fix for lost writes is asked for the run after it and for the
-  state of the root that lived through the fault.** *Check:* look in the
-  message for a count after the change, and ask for a file system check before
-  accepting other results from that install. *From:* kernel #453, round 94,
-  2026-12-21.
-- **L-1296. A board file made by renaming a sibling's is diffed against it for
-  comments that record measurements.** #453 changed "hotdog" to "guacamole" and
-  kept "(Android 12 ABL)" and "garbage on this phone" on a phone with another
-  bootloader. *Check:* diff the two board files, and for each unchanged comment
-  with a date, version, reading or "this phone", ask where it was measured.
-  *From:* kernel #453, round 94, 2026-12-21.
-- **L-1295. A driver rewritten to a vendor driver's interface is checked for
-  the vendor's copyright lines, not only for its SPDX tag.** *Why:* kernel
-  #456's header names Google's `qbt_handler` as its source and carries its
-  structs, enums and ioctl numbers, but not its two copyright lines; the gate
-  checks neither. *Check:* fetch the named vendor file, `head -10` it, and grep
-  the new file for each `Copyright` line. *From:* kernel #456, round 94,
-  2026-12-21.
-- **L-1294. A charger driver that raises the voltage by temperature is read for
-  what it does when the reading disappears after the raise, not only before the
-  first one.** Kernel #450's `if (!bt.found) return;` is safe at boot, when the
-  bootloader's voltage is still set, and unsafe afterwards, when 4.48 V stays
-  with nothing checking it; its header described only the first case. *Check:*
-  for each early return in a limit-setting path, write down the register's
-  value at that point for "never set" and "already raised", and compare both
-  with the comment. Extends L-1138 and L-1172. *From:* kernel #450, round 94,
-  2026-12-21.

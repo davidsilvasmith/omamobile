@@ -3,6 +3,29 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-783. A base image pinned by digest under a rolling-release `pacman -Syu`
+  needs a keyring refresh and a named bump step.** The pin fixes the trust
+  root and nothing else; without a refresh the job fails some months later on
+  every PR at once. *Check:* for a digest pin of a rolling distribution's
+  image, find who bumps it (Dependabot, a comment with the command) and
+  whether the first package step updates the keyring. *From:* #853, round 60,
+  2026-11-17.
+- **L-782. A pin of a moving tag is compared with what the tag resolves to
+  today, not only with the release the PR names.** #853 pinned
+  `actions/checkout` to v5.0.0's commit, which is genuine, while `@v5` had
+  been at v5.1.0 for four months, so "no behaviour change" moved CI back three
+  commits, a security default among them. *Check:* `git ls-remote
+  https://github.com/<owner>/<action> 'refs/tags/v<N>*'`: the pinned id is a
+  tag's target in the action's own repository (a fork's commit also resolves
+  under the parent's name) and equals the major tag's target unless the PR
+  says why not; for a container digest, compare with the registry's
+  `docker-content-digest` for the tag and read the index for its platforms and
+  build date. *From:* #853, round 60, 2026-11-17.
+- **L-781. "The builds are run by hand, so there is no test" is checked against
+  the test file's own stand-ins.** `tests/kernel-pr-check` has had a stand-in
+  `make` for `--build` since the device-tree comparison. *Check:* `grep -n
+  'stand-in\|fake' tests/<the tool's test>` before accepting that a path can't
+  be tested. Extends L-454. *From:* #851, round 60, 2026-11-17.
 - **L-780. A gate fallback for "this file can't be checked the usual way" is
   fed a file that is simply broken, on the real build, and the summary line is
   read for what it counts.** #851 built an included `.c` through its includer;
@@ -383,24 +406,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   checkpatch, W=1, dtbs_check)" and `gh run view --log` prefixes every line
   with it, so a grep for `dtbs_check` matches everything and hides whether
   dt-validate ran. Extends L-103. *From:* round 20.
-- **L-194. A review's clone goes on disk, and a gate's worktree is sparse:
-  the scratch `/tmp` is a 16 GB tmpfs shared by every parallel review.** A
-  `--depth 60` clone of the SM8150 tree for #52 and three full checkouts of
-  omamobile (about 1 GB each, `phone/screenshots` and all) each filled
-  it, and a command of another review lost its output. *Check:* `df -h` the
-  scratch volume before any clone or build over a few hundred MB; trees go
-  under `~/android/mainline/wt-review-<topic>`; a gate's checkout is `git
-  worktree add --no-checkout --detach`, `git sparse-checkout set --cone bin
-  device initramfs tests packages/<the ones the tests compare>`, `reset
-  --hard` (3.5 MB, and `tests/storage-guard`, `tests/simplefb-trigger` and
-  the package tests all run from it). *From:* #52, round 21.
-- **L-195. A follow-up round re-gates the merge first, even when the new
-  commits only touch docs, because the base moves under the PR between
-  rounds.** #82's first review found "none of the moved commits touch
-  `bin/omamobile`"; four hours later the Pixel 6 Pro port had landed in
-  `initramfs_config`, the PR went `CONFLICTING`, and that means no CI at all
-  (L-165). *Check:* `gh pr view N --json mergeable` and `git merge-tree
-  --write-tree origin/main <head>` at the start of every round; on a
-  conflict, resolve it in a scratch worktree, run the suites and the cheetah
-  comparison on the result, and hand the contributor the resolution. Extends
-  L-34, L-73 and L-165. *From:* #82, round 20.

@@ -3,6 +3,21 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-774. A docs line that names another PR's or the kernel's state is
+  checked against that state at merge time, in both directions, and main is
+  grepped for a PR's number before it is closed.** #98's "not yet in a
+  published kernel" went wrong once `kernel-2026.11.08` took the commit; #505
+  calls kernel #220 "in review" though our order merges #220 first; DEVICES.md
+  still says "in review (#25)". *Check:* `git -C <kernel> log <newest kernel-*
+  tag> --oneline --grep '<subject>'` and
+  `packages/linux-omamobile/prebuilt/SOURCE`; `git grep -n '#<N>\|pull/<N>'
+  origin/main -- docs README.md device`. Extends L-28 and L-645. *From:* #98,
+  #505, #25, round 52, 2026-11-11.
+- **L-751. A notes PR that turns an open question into a result is diffed for the caveat it removes.** #650 replaced "larger than the glass, so no size goes into the board file yet" with "the board file carries it"; the removed half was the reason the value had been held, and it still applied. *Check:* `git diff origin/main <head> -- device/<x>/NOTES.md | grep '^-'`, and for every removed "so … not yet" sentence find the line that answers it. Extends L-339 and L-486. *From:* #650 with kernel #241, round 51, 2026-11-11.
+- **L-750. A provenance clause added to a results sentence is read for which run the remaining numbers belong to.** #655 put "the report pasted on #453 is from a later boot" in front of "every required check ok, … hottest zone 54 C", which were the lost run's figures; the pasted report reads 51 C. *Check:* after any "this came from another run" edit, compare each number left in the sentence with the cited report. Extends L-648 and L-313. *From:* #655, round 51, 2026-11-11.
+- **L-749. When a fix makes a silent path audible, every trigger of that path is listed, and a proof by a stand-in event names which trigger it used.** #389's crash notice had never reached a session, so nobody saw that the watcher takes the same branch on a clean stop; the contributor proved the fix with a stop, and the proof was the bug: "The modem crashed" on every deliberate stop. *Check:* read the condition that fires the notice and list the ordinary events that satisfy it (stop, reboot, suspend); ask for the marker that tells them apart. Extends L-564 and L-298. *From:* #389 with issue #532, round 51, 2026-11-11.
+- **L-748. On a rebase-merged PR, test claims are read in the commit messages and compared with the description.** Kernel #242's description reported a hardware run that two of its commit messages said had not happened ("has not been exercised on hardware"); the description never lands, the messages do. *Check:* grep each commit body for "not exercised", "untested" and "tested", set it against the description's test section, and ask for one account with the kernel release. Extends L-341 and L-29. *From:* kernel #242, round 51, 2026-11-11.
+- **L-747. An A/B run on local plugin copies is void unless the shell was restarted between the sides.** The shell's local-plugin reload keeps the component it compiled first (AGENTS "Quickshell plugins"), so #658's first measurements compared a switcher with itself; the author withdrew them. *Check:* for every on-phone comparison of two plugin versions, look for `omarchy-restart-shell` before each run in the description, and ask when it's missing. Extends L-392. *From:* #658, round 51, 2026-11-11.
 - **L-746. A no-wake reported from the laptop side is not a data point until that boot's journal shows what started the sleep.** From the laptop, a sleep with no alarm and a hang look the same: on kernel #224 a silent USB link at the 94th sleep was reported as the hang and corrected eight hours later, when the journal showed `omamobile-sleepd` putting a dark resume back to sleep with no alarm armed. *Check:* ask for the boot's last `PM: suspend entry` with the requester's line before it, whether auto-sleep was on and whether a block inhibitor was held between cycles; hold the count until then. Extends L-345. *From:* kernel #224 with #659, round 51, 2026-11-11.
 - **L-724. A contributor's test table is read with its screenshots, and each
   row for whether its fixture could show the failure.** #553's "hardware test"
@@ -377,51 +392,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   a chip-state read, name the rail history (which supplies were dropped and
   for how long) and ask for the retained-state marker alongside. *From:*
   issue #36, round 21.
-- **L-204. A contributor's reading of a vendor log is re-derived from the
-  vendor driver's sequence before it becomes a premise.** "Stock's very
-  first cold cycle already passes auth" on issue #36 stood for a day; cnss2's
-  probe powers on, enumerates and powers off before the first BHI, and
-  `wlan_buck_enable` logs `Enter` on every power-on, so the timing was most
-  likely measured from the second cycle. *Check:* find the one-per-boot line
-  (`BUCK GPIO: [0]` and `drive it HIGH`) and count the power-on lines before
-  the event. Extends L-61 and L-190. *From:* issue #36, round 21 (C-8).
-- **L-218. A filter that printed nothing doesn't show an address was
-  unreserved.** `grep fac00000 /proc/iomem` can't match a range that only
-  contains it. *Check:* the enclosing range (`awk` on the bounds), or another
-  read; don't hold a PR to a capture that no longer exists. *From:* #82,
-  round 22.
-- **L-219. A promise made in one thread is checked in the PR meant to keep
-  it.** On #59 the contributor promised `mem_sleep_default=s2idle` in the
-  board bootargs; #80's don't have it. *Check:* before a device's first board
-  PR, grep our earlier threads for that device ("when I post", "bootargs")
-  and list each promise. Extends L-34 and L-183. *From:* kernel #80, round 22.
-- **L-220. A table "from our capture of stock" is looked for in Google's
-  per-device DT repos first.** #84's GPU table is Google's public
-  `gpu_dvfs_table_v2` (tegu's `dts/zumapro` links to a dtsi that includes
-  zuma's), citable by commit. *Check:* follow `dts/<soc>` links in
-  `kernel/devices/google/<device>` and diff the capture against the public
-  dtsi. Extends L-61 and L-177. *From:* kernel #84, round 22.
-- **L-221. Cite the licence a vendor file states.** Google's panel drivers
-  under `google-modules/display/panels` are SPDX MIT, not GPL. *From:* kernel
-  #89, round 22.
-- **L-222. "Driver X has no suspend handling" as a cause is checked against
-  the reference phone's driver for the same role.** #72 blamed nxp-nci's
-  missing PM ops, but st-nci on cheetah has none and suspends. *Check:* `git
-  grep dev_pm_ops` across sibling drivers. *From:* #72, round 22.
-- **L-358. A smoke report's package list is evidence about the tree.**
-  Versions not on main, `*-<codename>` packages or a rebuilt keyring mean an
-  unpublished stack (#200). *Check:* diff the list against
-  `packages/*/version` and ask for the provenance before matrix cells cite
-  it. *From:* #200, 2026-10-31.
-- **L-359. "Owner-authorized" in a contributor's record means the
-  contributor approved their own exception.** #200 recorded a flags-3
-  `vbmeta_b` and a `devinfo` boot-success write as owner-authorized, never
-  approved by the maintainer. *Check:* treat it as a CONTRIBUTING §3.1 event:
-  ask what lifted the guard, for the before/after bytes, and say no further
-  writes without the maintainer's go. *From:* #200, 2026-10-31.
-- **L-360. A promised fix is checked against the head's commit times; named
-  test tags are checked on the remote.** #153's ACPM fix was promised at
-  13:00 with the last commit at 11:55; #157/#158 cite tags absent from the
-  fork. *Check:* `git log -1 --format=%cI <head>` against the promise, and
-  `git ls-remote --tags <fork>`. *From:* kernel #153, #157, #158,
-  2026-10-31.

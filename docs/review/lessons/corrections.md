@@ -3,6 +3,19 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **C-82 (2027-01-02). Our review of kernel #502 asked for the battery info to
+  be read before the power supply is registered;** the function uses the
+  pointer that the registration returns, and the author's faithful change made
+  the probe crash. *Lesson:* before suggesting that a call move earlier, open
+  the called function, list every field it reads, and find where each one is
+  assigned. *From:* kernel #502, round 104.
+- **C-81 (2027-01-02). Our review of kernel #390 suggested that resume return
+  early when the device isn't up;** every ordinary suspend sets that state to
+  DOWN, so the guard would have switched resume off altogether. The
+  contributor caught it. *Lesson:* before suggesting "return early when the
+  state isn't X", find who sets the state on the normal path: `grep -n 'state
+  = ' <file>`, then walk one normal cycle through the suggested test. Extends
+  C-4 and C-34. *From:* kernel #390, round 104.
 - **C-80 (2026-12-31). Two rounds on kernel #218 discussed panel rails for an
   -EINVAL** that the msm DSI host returns only when the host is off. *Lesson:*
   an error code in a bring-up report is looked up at its return statement
@@ -402,18 +415,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   quote kernel process docs from the branch the PR targets (`git show
   github/omamobile:Documentation/process/…`), not from memory. Extends C-4.
   *From:* kernel #48, round 12.
-- **C-6 (2026-10-26). Round 11's request that `aoc-stage s2mpu` require
-  `cycle` and a `tzpc` restore was wrong.** raven's AUDIO-PLAN R2.1c/d record
-  both DTZPC SMCs hanging the SoC, and R2.1g makes the read safe through the
-  `pd` stage. *Lesson:* L-147. *From:* #22, round 12.
-- **C-7 (2026-10-27). Round 12 told kernel #9's author to boot with
-  `pd_ignore_unused` and read `pm_genpd_summary` to see whether a warm reset
-  re-powers the gs101 domains; on 7.3 that can't answer it.** The flag only
-  skips `genpd_power_off_unused()`; genpd's `of_genpd_sync_state()` still
-  powers off every unused domain of the provider early in boot, so the
-  summary reads "off" either way. The contributor answered the question with
-  each domain's `active_time` in `debugfs/pm_genpd/`, which starts from the
-  STATUS the driver reads at probe. *Lesson:* when we prescribe a test
-  through a kernel parameter, read what it does in the tree the PR targets
-  before posting it, and say which observable answers the question. L-135
-  corrected in place. Extends C-5. *From:* kernel #9, round 20.

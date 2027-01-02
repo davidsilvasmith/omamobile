@@ -3,6 +3,50 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1289. A policy copied from another device's package is compared with that
+  package's whole list of files for the unit, not only with the files the PR
+  brings.** *Why:* #1532 says "the 7 Pro's files" and pins three of them with
+  `cmp`, but the 7 Pro has a second sitd drop-in (the wait for ONLINE) that
+  neither the PR nor its test names. *Check:* `git ls-tree -r --name-only
+  origin/main packages/omamobile-device-<reference> | grep '<unit>\|modem'`
+  against the same list at the head, and say what each missing file did.
+  *From:* #1532, round 94, 2026-12-21.
+- **L-1288. A second use of a modem request is checked against every other
+  device's record of that request, for where its reply carries a refusal.**
+  *Why:* #1530 checked only the SIT error of `SEND_SMS`; the Pixel 6 Pro's plan
+  says the SIT error stays 0 and the cause sits at offset 249 of the reply. The
+  simulator refused only by SIT error, so its test passed on a false "sent".
+  *Check:* `git grep -n '<REQUEST NAME>\|0x<id>' origin/main --
+  'device/*/*.md'`, then make the simulator answer the way the record says and
+  read what the user is told. *From:* #1530, round 94, 2026-12-21.
+- **L-1255. A setting a shared package leaves to Omarchy (DNS, a monitor's
+  mode) is walked through every Omarchy script that writes or re-sends it, at
+  the pinned version, and through what those scripts leave untouched.** #1147
+  keys on `resolvectl dns`'s `Global:` line; `omarchy-dns` in 4.5.0-3 writes
+  `DNS=` for three choices and nothing for DHCP, and changes only Wi-Fi and
+  Ethernet connections in NetworkManager, which is why the leak was cellular's
+  alone. On #1115 the author found that `omarchy-hyprland-monitor-clamshell`'s
+  `sync_internal_scale` re-sends the panel with `mode = "preferred"` whenever
+  the live scale differs from the configured one, which on husky undoes a 60
+  Hz choice at every lock wake. *Check:* `bsdtar -xf` the signed omarchy
+  package into scratch and grep its `usr/bin/omarchy-*` for every writer of
+  the setting (resolved.conf, NetworkManager drop-ins, `nmcli connection
+  modify`, `hl.monitor`, `keyword monitor`, `mode =`); for each, name the
+  condition it runs on, what it keeps and which link types or devices it never
+  reaches, and test that condition on the PR's device. Extends L-1234, L-1184
+  and L-948. *From:* #1147, round 71, 2026-11-28, and #1115, round 73,
+  2026-11-29.
+- **L-1254. A shell PR for one phone that adds the shell's first import of a
+  QML module is checked for whether every phone loads that file, because a
+  module that fails to load takes the whole plugin down there.** #932's
+  `LightDisc.qml` is the shell's first `import QtQuick.Shapes`, and
+  `Fingerprint.qml` creates it unconditionally, so a 7T Pro feature changes
+  what the 7 Pro's lock screen loads. *Check:* `git diff origin/main...<head>
+  | grep '^+import '`; for each module, `git grep -n '<module>' origin/main --
+  packages` (empty means new), then the package that owns the module's
+  directory (`pacman -Qo`, or `pacman -Fl qt6-declarative | grep <module>`)
+  against the shell's `depends`, and put the plugin's load into the reference
+  phone's run. Extends L-491 and L-608. *From:* #932, round 72, 2026-11-29.
 - **L-1253. A `manifest.json` field a PR reinterprets is checked in every
   reader of the manifest, the external installer first, because RELEASES §6
   makes one manifest serve the shell installer, the desktop app and the web
@@ -360,57 +404,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   records for the thing being corrected, apply the correction to each, and ask
   for opt-in until a second unit has run it. Extends L-491 and L-703. *From:*
   #880 with issue #537, round 61, 2026-11-18.
-- **L-871. A config file a package drops into a running daemon's `conf.d` is
-  asked "when does the daemon read it", and the README says from when an
-  updated phone has the setting.** #836's own installed-package run showed
-  NetworkManager kept `Power save: off` after `pacman -U` until a reload; the
-  README's "applies when a connection comes up" was true only after the next
-  start. *Check:* for each new `conf.d` file, name the daemon's reload trigger
-  (start, SIGHUP, `nmcli general reload`) and whether the package's `.install`
-  may run it (the device packages' scripts are `cmp`-pinned to cheetah's), and
-  ask the phone run for the value before and after a reconnect without a
-  reload. Extends L-433 and L-758. *From:* #836, round 61, 2026-11-18.
-- **L-818. A "re-arm" through another feature's IPC is read in that feature's
-  source for what it persists.** #866 made a new lock time take effect with
-  `omarchy-shell idle disable` then `enable`; in Omarchy 4.5 `disable` is
-  `setIdleEnabled(false)`, which turns Stay awake on and writes its state
-  file, so an interrupted re-arm leaves a phone that never locks or sleeps,
-  across reboots. *Check:* for every `omarchy-shell <target> <verb>` or toggle
-  a PR calls as a side step, read the handler in the pinned package (`bsdtar
-  -xOf` its `Service.qml`) for `persist`, state files and indicators; list
-  every way the caller can end between the two calls (a kill timer, the app
-  closing, session end) and the state left; look for the call Omarchy's own
-  writers use. Extends L-161, L-734 and L-705. *From:* #866, round 60,
-  2026-11-17.
-- **L-816. A new row in the Settings catalog is opened on a phone without the
-  feature, and on a phone that has the feature another way.** #860's row would
-  show on every phone and open "not available on this phone", also on the 9a,
-  which has a file-based charge limit. *Check:* for each catalog row a PR
-  adds, list DEVICES.md's phones and what the page shows on each; `git grep -n
-  -i '<feature>' origin/main -- 'packages/omamobile-device-*'` for an existing
-  mechanism. Extends L-707 and L-667. *From:* #860, round 60, 2026-11-17.
-- **L-815. A page in a shared app that keys "available" on a sysfs attribute
-  is live on every phone whose driver gains that attribute, so the attribute's
-  kernel PR is read for which boards get it.** #860's Battery page was "for
-  husky", but only its boot path checked the device tree; kernel #266 adds
-  `charge_control_end_threshold` to `max77759-charger` on every board, so the
-  page would have gone live on the Pixel 7 Pro with the next kernel, with a
-  limit that doesn't survive a reboot. *Check:* for each `[[ -r /sys/... ]]`
-  availability test in a shared package, `git grep` the attribute's driver on
-  the base and the open kernel heads for a per-board condition; run every verb
-  of the helper in a scratch root with the reference phone's `compatible`;
-  prefer a declaration shipped by the device package. Extends L-608, L-730 and
-  L-612. *From:* #860 with kernel #266, round 60, 2026-11-17.
-- **L-813. A NetworkManager default shipped in
-  `/usr/lib/NetworkManager/conf.d` is checked against omarchy-settings' files
-  in `/etc/NetworkManager/conf.d`, which are read later and win.** #836 found
-  that only a file in `/etc` whose name sorts after
-  `omarchy-wifi-powersave.conf` changes `wifi.powersave`; a sibling device
-  package ships the same setting from `/usr/lib`, where it most likely does
-  not apply. *Check:* `bsdtar -tf` the pinned omarchy-settings package for
-  `NetworkManager`, then run `NetworkManager --print-config --config
-  <scratch>/NetworkManager.conf --config-dir <scratch>/etc --system-config-dir
-  <scratch>/lib` with both files in place (it needs no root), and `git grep -n
-  'NetworkManager/conf.d' origin/main -- 'packages/*/install'` for siblings
-  shipping the same key. Extends L-32, L-63 and L-492. *From:* #836, round 60,
-  2026-11-17.

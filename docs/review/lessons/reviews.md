@@ -1,8 +1,49 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Review lessons: Reviews and merging (part 1 of 4)
+# Review lessons: Reviews and merging (part 1 of 5)
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1586. Before encouraging a replacement pull request, search the open
+  drafts for the same idea.** *Why:* on #1501 we twice described browser Back
+  in `omamobile.back` to one contributor while another's #582, rebuilt at our
+  request, did exactly that. *Check:* `gh pr list --state open --search '<file
+  or feature>'` including drafts, and name the other one in the same comment.
+  *From:* #1501 with #582, round 104, 2027-01-02.
+- **L-1582. A backport is compared with upstream by patch id before its code
+  is reviewed, and landed by cherry-picking upstream's commit when the ids
+  match.** *Why:* kernel #572 was line for line upstream's fix, with the
+  author and every trailer replaced. *Check:* `git show <c> | git patch-id
+  --stable` for both commits, then compare `%an` and the trailers. Extends
+  L-1207 and L-1331. *From:* kernel #572, round 104, 2027-01-02.
+- **L-1581. When a fix "links related upstream work", try upstream's commits
+  on our base before reviewing the rewrite.** *Why:* kernel #570 rewrote a
+  stable-tagged fix whose preimage blob was identical to ours, and its two
+  queued follow-ups were upstream's too. *Check:* `gh api
+  'repos/torvalds/linux/commits?path=<file>'`, then `git am` the candidates in
+  a scratch worktree of the base. Extends L-1339. *From:* kernel #570, round
+  104, 2027-01-02.
+- **L-1565. A merge verdict on a stacked PR is not given while its head still
+  carries the held PR's commits.** *Why:* a rebase merge of kernel #554 as it
+  stands would land kernel #443's board. *Check:* `git log <base>..<head>` and
+  compare patch-ids with the open PRs on hold. *From:* kernel #554, round 104,
+  2027-01-02.
+- **L-1564. A fix in one of an author's PRs is checked against their others on
+  the same chip family.** *Why:* the clock fix for this phone was in the
+  ZenFone's PR, which said MSM8937 only. *Check:* list the shared-driver
+  commits of the author's open PRs and ask which other boards use them.
+  *From:* kernel #553 with kernel #561, round 104, 2027-01-02.
+- **L-1561. When a shared driver needs a run on another chip, look at the
+  author's other phones first.** *Why:* the PMI8950 author also maintains the
+  Pixel 3a, which has the older chip. *Check:* list the author's open PRs by
+  device and grep those boards for the driver's compatible. *From:* kernel
+  #551, round 104, 2027-01-02.
+- **L-1548. When a contributor offers a phone for one pull request, list every
+  other run already open on that phone.** *Why:* on kernel #313 a new flash
+  would have broken a sleep series whose plan allows none between its steps,
+  and the thread itself did not mention it. *Check:* search the contributor's
+  comments in both repositories for planned runs, and read each plan for "no
+  flash" or "same kernel". *From:* kernel #313 with omamobile#1567 and kernel
+  #267, round 104, 2027-01-02.
 - **L-1537. A review that was written and held back is listed as "not posted"
   in the next round's input.** *Why:* a comment on #1567 waited for an answer
   on our side, and the author heard nothing for a week while the thread looked
@@ -372,43 +413,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   and with the number the PR names; the head's must be the higher. Extends
   L-404 and L-12. *From:* #905 and #1036, the maintainer's assistant,
   2026-11-24.
-- **L-1176. When a decision and the contributor's reply cross by minutes, the
-  next comment says so and turns the decision into the exact edit.** #1005's
-  author wrote "I'll wait for your call; say so and I'll split" four minutes
-  after the decision was posted, so a bare "see the decision" would cost a
-  round; the edit itself (two variables in two files, and why the AoC still
-  has Trusty) is what lets him act on it. *Check:* compare the decision
-  comment's `createdAt` with each later author comment; when the reply doesn't
-  refer to it, put the decision's consequence into concrete file changes in
-  the draft, tried once in scratch. Extends L-124 and L-520. *From:* #1005,
-  round 67, 2026-11-24.
-- **L-1175. When the maintainer says in one twin's thread which twin he
-  expects to take, the same sentence goes into the other twin's thread in the
-  same round, and a later rework of the other is read as a sign it didn't.**
-  On 11-18 #886's review said "I expect to take this one and credit #727's
-  find"; #727's thread heard nothing, and its author reworked it on 11-24 to
-  the round-56 points. *Check:* for each pair L-923 finds, `gh api
-  repos/<r>/issues/<n>/comments --jq
-  '.[]|select(.user.login=="<maintainer>")|.created_at'` on both, and compare
-  the last maintainer comment's date on each with the twin decision. Extends
-  L-923 and L-910. *From:* #727 with #886, round 67, 2026-11-24.
-- **L-1153. A device plan's "before X comes to a PR" item is grepped when X
-  arrives from another contributor.** The tegu SLEEP-PLAN's "What is left"
-  item 4 asked for zuma's missing `pmu_cpuhp` handshake to be compared with
-  gs101's before idle states reached a PR; kernel #280 brought them without
-  it, and the plan's own sentence made that a question for the maintainer, not
-  a note. *Check:* `git grep -n -i 'before .* comes\? to a PR\|before .*
-  lands' origin/main -- device/<codename>/` for the feature's words at the
-  start of any board PR on that device. Extends L-845 and L-723. *From:*
-  kernel #280, round 66, 2026-11-23.
-- **L-1152. A package comment that names a driver option's effect is re-read,
-  in every open PR that repeats it, when a kernel issue shows the option isn't
-  enforced.** Kernel #288 (the 8a's input limit not kept, `NO_AUTOIBUS` clear)
-  landed between #899's push and this round; the same author fixed the
-  sentence in `tools/husky-deadman` (#1008) that evening, while #899's
-  `omamobile-charger.conf` and README still call `default_ilim_ua` a 500 mA
-  input limit. *Check:* for a new kernel issue about a module parameter, `gh
-  pr list --search '<parameter>'` and `git grep -n '<parameter>'` over the
-  open heads' `packages/*/vendor/modprobe.d` and READMEs, and carry the issue
-  into each review of the round. Extends L-1046 and L-957. *From:* #899 with
-  #1008 and kernel #288, round 66, 2026-11-23.

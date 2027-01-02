@@ -3,6 +3,21 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **C-6 (2026-10-26). Round 11's request that `aoc-stage s2mpu` require
+  `cycle` and a `tzpc` restore was wrong.** raven's AUDIO-PLAN R2.1c/d record
+  both DTZPC SMCs hanging the SoC, and R2.1g makes the read safe through the
+  `pd` stage. *Lesson:* L-147. *From:* #22, round 12.
+- **C-7 (2026-10-27). Round 12 told kernel #9's author to boot with
+  `pd_ignore_unused` and read `pm_genpd_summary` to see whether a warm reset
+  re-powers the gs101 domains; on 7.3 that can't answer it.** The flag only
+  skips `genpd_power_off_unused()`; genpd's `of_genpd_sync_state()` still
+  powers off every unused domain of the provider early in boot, so the
+  summary reads "off" either way. The contributor answered the question with
+  each domain's `active_time` in `debugfs/pm_genpd/`, which starts from the
+  STATUS the driver reads at probe. *Lesson:* when we prescribe a test
+  through a kernel parameter, read what it does in the tree the PR targets
+  before posting it, and say which observable answers the question. L-135
+  corrected in place. Extends C-5. *From:* kernel #9, round 20.
 - **C-8 (2026-10-27). Our 2026-10-26 comments on issue #36 accepted a
   contributor's reading of stock's log, "the very first cold cycle already
   passes auth", and built a request on it; the vendor driver's sequence

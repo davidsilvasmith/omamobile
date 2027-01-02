@@ -1,8 +1,46 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Review lessons: Reviews and merging (part 3 of 4)
+# Review lessons: Reviews and merging (part 3 of 5)
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-852. When a fix adds the right lookup, grep for the wrong one it
+  replaces.** Kernel #202 added `gs_decon_pick_lynx_soc()` in probe and left
+  the broken `of_graph_get_remote_node()` test from the round before in
+  `gs_decon_get_dsim()`, dead, on a path every board runs. *Check:* `git grep
+  -n '<the compatible or symbol the fix keys on>' <head> -- <file>` and expect
+  one hit. Extends L-183. *From:* kernel #202, round 60, 2026-11-17.
+- **L-846. A review written but not posted is re-run against the head and the
+  base, and its draft says how long the contributor has waited.** Kernel
+  #264's file was held for two days; the head was unchanged, the base had
+  moved under it, and the gate and the vendor's values were re-checked before
+  reuse. *Check:* `git rev-parse` the head against the file's first line, `git
+  diff --stat <old base> <new base> -- <the PR's directories>`, rerun the
+  gate, then reuse. Extends L-195 and L-480. *From:* kernel #264, round 60,
+  2026-11-17.
+- **L-844. When the bottom of a stack is rebased, the PR above it is rebuilt
+  on the new bottom with `git merge-tree --merge-base=<old bottom head>` and
+  gated there, and the `--onto` command we hand over names the old bottom
+  head.** Kernel #263 carried #181's previous head after #181's rebase; GitHub
+  showed CONFLICTING with no CI, while the one commit applied cleanly on the
+  new bottom with the same patch id. *Check:* `git merge-base --is-ancestor
+  <bottom's current head> <top head>`; if it fails, find the old bottom head
+  in the top's history, rebuild, compare `git patch-id --stable`, gate the
+  rebuilt commit against the new bottom, and say whose conflict it is. Extends
+  L-291, L-355 and L-644. *From:* kernel #263 with #181, round 60, 2026-11-17.
+  (Extended 2026-11-24: the bottom can also move by a decision rather than a
+  rebase. #1025 sat on #1015's `646f4e4e`, and #1015's `5594d02b` then removed
+  the uninstall root helper and its polkit rule after the maintainer's
+  decision, which #1025 still shipped; when the ancestor check fails, `git
+  diff <bottom's current head> <head> --stat` lists the files the bottom
+  deleted, and the review names each. *From:* #1025 with #1015, round 67.)
+- **L-840. A PR that waits on our own phone run is given a merge slot ahead of
+  sibling PRs on the same board file, and the wait is counted in rebases.**
+  Kernel #181 had been ready for four days and was rebased again only because
+  another PR landed in `gs201-panther.dts`; two more were queued behind the
+  same file. *Check:* each round, for a PR whose only blocker is the
+  maintainer's run, list the open PRs that touch its files and put it first in
+  the round's merge order, or run the test before merging any of them. Extends
+  L-253 and L-719. *From:* kernel #181, round 60, 2026-11-17.
 - **L-839. A request left open on a PR at the top of an unmerged stack is
   re-listed when the stack's bottom is reviewed.** Kernel #120's message fix
   and our own 7 Pro capture sat for 20 days because #63 and #103 were the
@@ -372,35 +410,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   deleted (then restored) refs another was using. *Check:*
   `review/prN-r<round>-<topic>`; clean up from a list recorded at fetch time.
   Extends L-43. *From:* round 10.
-- **L-147. Before re-checking an earlier round's request, re-derive it from
-  what has landed since.** Round 11 asked #22 to gate `aoc-stage s2mpu` on a
-  `tzpc` restore, from the tool's header alone; raven's plans (#41) show
-  that SMC hung the SoC and that the `pd` stage made the read safe, so the
-  gate could only be passed by a known hang (C-6). *Check:* for every safety
-  gate we asked for, find the plan row it rests on and confirm the step it
-  requires passed there. Extends L-31. *From:* #22, round 12.
-- **L-148. `git merge-tree` exiting 1 can mean a missing ref, not a
-  conflict.** Another reviewer deleted their refs mid-review. *Check:* read
-  the message, and use commit ids for other reviewers' PRs. Extends L-127.
-  *From:* round 12.
-- **L-165. "No checks reported" can mean the PR conflicts with its base,**
-  since GitHub runs no `pull_request` workflow then. *From:* kernel #53,
-  round 14.
-- **L-166. When a PR is force-pushed after its phone test, diff the old head
-  against the new.** GraphQL's `HeadRefForcePushedEvent.beforeCommit` gives
-  the old id; REST's timeline omits it. *From:* kernel #54, round 14.
-- **L-167. Posting scripts split drafts by heading, never by line number,
-  and each posted file is checked first.** Round 13's line ranges put #49's
-  last bullet at the top of #50's comment. *From:* round 13 (found in 14).
-- **L-182. "My merged PR isn't on the branch" after a rebase merge is
-  checked by patch-id and the branch's push events, not by ancestor.** A
-  rebase merge lands the commit under a new id, so the PR's head is never an
-  ancestor and GitHub shows no merge commit; two merged commits came back as
-  new PRs (kernel #67, #68), and merging a resubmission onto the base gives
-  the base's own tree, which the gate can't tell from a real change.
-  *Check:* `git show <merged id> | git patch-id` against the resubmission;
-  `gh api repos/<r>/branches/<b>` for the head and `events` (or
-  `activity?ref=`) for pushes since the merge, all fast-forwards; `git
-  merge-base --is-ancestor <merge> <tip>`; and `git merge-tree --write-tree
-  base head` compared with `base^{tree}`. Extends L-39. *From:* kernel #67,
-  #68, round 20.

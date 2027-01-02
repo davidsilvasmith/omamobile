@@ -3,6 +3,39 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-445. A plan step that relaxes an attended rule is checked against the
+  plan's own earlier rules and runbook header, not only AGENTS.** #409
+  labelled two 9a sleep series "unattended" 350 lines below the same plan's
+  "unattended sleep stays off". Changing that rule is the maintainer's
+  decision, not a plan edit. *Check:* `grep -n -i 'attended\|unattended'`
+  across the plan and AGENTS for every new step. Extends L-224 and L-339.
+  *From:* #409, round 39, 2026-11-03.
+- **L-451. Two refusals in one installer are walked together from the
+  starting state each one addresses.** #383's "sideload the full OTA twice"
+  leaves stock on slot B, which #352 then refuses, and #352's own suggested
+  fix (`flash-all` on slot A) writes bootloader and radio, which §3.1
+  forbids. *Check:* for each new refusal, follow its suggested fix through
+  the installer's other refusals and the safety rules from the state it
+  starts in. Extends L-256. *From:* #352 with #383 (commit review), round
+  39, 2026-11-03.
+- **L-456. A register read added to an unattended series is a first probe,
+  however safe the single read was.** #409's HSI2 sysreg read through
+  `/dev/mem` passed once after a sleep-free boot, then ran after every wake
+  and reset the palmtop twice (the block's clock can be gated after resume).
+  *Check:* `git log -p` on a PR's bring-up scripts for `/dev/mem`, `mmap`,
+  `devmem` and `debugfs/regmap`, even in commits a later one reverts, and
+  ask for one attended read in each new state (after a wake, after a reset)
+  before it goes into a loop. Extends L-199. *From:* #409, round 40,
+  2026-11-04.
+- **L-457. A device PR that edits a file a sibling's test keeps identical
+  also edits the reference phone.** #436 widened lynx's devinfo layout
+  check, and lynx's `test/all` compares its `omamobile-bootctl.c` with
+  cheetah's, so the 7 Pro's copy changed too, and raven's third copy drifted
+  silently. *Check:* for every touched file, `git grep -l "<path>"
+  packages/*/test/all` and `git ls-tree -r origin/main | grep <basename>`;
+  prefer a compile-time or descriptor switch that keeps the shared copy and
+  the 7 Pro's binary unchanged. Extends L-8 and L-64. *From:* #436, round
+  41, 2026-11-05.
 - **L-458. An opt-in that relaxes a safety check is checked against every
   stage it reaches, and the relaxed check keys on what the service did, not
   on the setting.** #427's default-calibration mode left stage c9 reachable
