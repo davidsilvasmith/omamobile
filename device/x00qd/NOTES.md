@@ -39,9 +39,22 @@ Kernel `6.12.9+`, Arch Linux ARM + Omarchy `4.5.0-3` (`hyprland 0.57.2-4`, `mesa
 - **Wi-Fi:** `WCN3990` (`ath10k_snoc`, `wlan0`, 2.4 & 5 GHz) with `diag-router` (QRTR 4097, preventing 120 s MPSS `dog_hb` `Task starvation: diag` crashes), `tqftpserv` (QRTR 4096, serving `wlanmdsp.mbn`), read-only RAM `rmtfs -r` (QRTR 14, serving read-only RAM shadows of `modemst1`/`modemst2`/`fsg`/`fsc`), in-kernel `CONFIG_QCOM_PD_MAPPER=y` (Service 64), and `ath10k` MSA reset / CE IRQ balance fixes (`0` crashes, `0` `ath10k_snoc` IRQ warnings). Verified WPA2 association, DHCPv4, `ping 1.1.1.1` (0% loss, `35.7 ms`), HTTPS (`HTTP/2 200`), 129 MiB package download, and video playback. All radio firmware and read-only EFS shadows stay in volatile RAM from the owner's backup and are never committed.
 - **Battery and charging:** `qcom-spmi-rradc` + `qcom_fg` (`qcom-battery`) report percentage, voltage, current, and temperature to UPower/shell; `qcom_pmi8998_charger` (`pm660-charger`) charges cleanly over USB (`Charging`/`Good`, net `-339 mA` in with screen and Wi-Fi active, `32–34 °C`).
 
+## Suspend and resume (2026-12-30 and 2026-12-31)
+
+On kernel `6.12.9+`, with eMMC disabled, the Stage 1 initramfs entered
+`s2idle` and woke on an RTC alarm. A separate run woke on a short Power
+press before the fallback RTC alarm fired. Omamobile running in RAM also
+woke on an RTC alarm and returned to the SDDM greeter.
+
+USB CDC NCM did not always return after resume. Rebinding the Qualcomm
+DWC3 wrapper and then reconnecting the USB gadget restored enumeration
+and SSH in both Stage 1 trials. In a separate RAM session, the experimental
+`x00qd-usb-resume` hook restored `usb0` automatically after
+`systemctl suspend` and an RTC wake. The hook was staged for that test and isn't in the device package yet.
+
 ## Known Issues / TODO
 
 - **Persistent eMMC install:** Internal eMMC stays disabled (`CONFIG_MMC=n`, `sdhc_1`/`sdhc_2` disabled) and `device.conf` stays `BOOT_METHOD=ram-only` pending the shared eMMC storage guard and a decision on `userdata` (the §3.1 entry covers `boot` only).
 - **Panel `unprepare()` `-110` timeout log:** `dsi_cmds2buf_tx` logs `-110` (`wait for video done timed out`) on `0x28` in `unprepare()` due to `prepare_prev_first = true` ordering; backlight (`bl_power=4`), reset GPIO, and panel regulators still power off and wake cleanly.
 - **Chromium text rendering on `FD509`:** Heavy web pages (YouTube) show occasional garbled glyphs without `noto-fonts` / GPU-rasterization tuning.
-- **Not yet brought up:** Audio (`adsp`, PM660L codec, dual TFA9874 amps), Bluetooth (`WCN3990` UART `hci_qca`), sensors, cameras, cellular modem, haptics, torch, fingerprint, and `s2idle` suspend.
+- **Not yet brought up:** Audio (`adsp`, PM660L codec, dual TFA9874 amps), Bluetooth (`WCN3990` UART `hci_qca`), sensors, cameras, cellular modem, haptics, torch, and fingerprint.
