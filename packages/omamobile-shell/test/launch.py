@@ -247,6 +247,9 @@ def web_apps_on_one_host_are_told_apart_by_path():
         "https://example.org/a/": "brave-example.org__a_-Default",
         "https://example.org/a": "brave-example.org__a-Default",
         "https://example.org/a b": "chrome-example.org__a%20b-Default",
+        # Browsers whose own name has a dash.
+        "https://app.hey.com": "brave-origin-app.hey.com__-Default",
+        "https://teams.example.org": "microsoft-edge-teams.example.org__-Default",
     }
     windows = {url: client(hex(i + 1), cls) for i, (url, cls) in enumerate(cases.items())}
     for url, window in windows.items():

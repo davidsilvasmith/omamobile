@@ -324,7 +324,7 @@ def window_matches(client, classes, web_app):
         # Chromium-family --app windows: <browser>-<host>_<path>-<profile>.
         # The path counts too: two web apps can share a host (#1750). A
         # profile's name has no dash, so /wake isn't taken for /wake-up.
-        pattern = "[a-z0-9_]+-" + re.escape(web_app) + "-[^-]+"
+        pattern = "(?:brave-origin|microsoft-edge|[a-z0-9_]+)-" + re.escape(web_app) + "-[^-]+"
         return any(re.fullmatch(pattern, class_text(c)) for c in (cls, initial))
     return cls in classes or initial in classes
 
