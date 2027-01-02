@@ -34,6 +34,11 @@
 # resolution against synthetic indexes, and the tools' --help from their
 # header comments (tools/lib/usage.sh), and the descriptor's INSTALL_SLOT
 # and INSTALL_ACTIVE_SLOTS read alike by every reader.
+#
+# After checking syntax, suites run side by side up to OMAMOBILE_TEST_JOBS
+# at once (default: the CPUs, at most 8; 1 runs them one at a time), matching
+# tests/packages, with each suite's output kept together and flushed when it
+# finishes.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 for f in tools/install-guided tools/install-phone tools/phone-provision tools/nv-backup tools/build-rootfs tools/build-packages tools/make-bundle \
@@ -50,78 +55,177 @@ sh -n device/flame/initramfs/build
 bash -n tools/build-flame-probe
 bash -n tools/dipper/build tools/dipper/initramfs-inside.sh
 echo "ok - scripts parse"
-python3 tests/boot-arch-label.py
-python3 tests/persistent-root-boot.py
-python3 tests/initramfs-root-policy.py
-python3 tests/bt-uart-gpio.py
-for t in tests/pr-check tests/kernel-pr-check tests/phone-smoke tests/alarm-wake-test tests/install-phone tests/build-rootfs tests/rootfs-placeholders tests/rootfs-resolve tests/phone-provision tests/nv-backup tests/initramfs-grow tests/images-layout tests/boot-update-parity tests/stage-boot-files tests/build-packages-host-tools tests/initramfs-reproducible tests/device-overlays tests/simplefb-trigger tests/initramfs-steps tests/storage-guard tests/usb-product tests/qml-parse tests/grep-q-pipes tests/boot-method tests/capture tests/modules-push tests/kexec tests/make-bundle-keys tests/make-bundle tests/release-signing tests/pinned-packages tests/flame-probe tests/dipper-probe packages/omamobile-firstboot/test/all packages/omamobile-device-felix/test/all packages/omamobile-device-lynx/test/all packages/omamobile-device-panther/test/all tests/local-builds tests/phone-install-package tests/publish-kernel tests/fetch-toolchain tests/release-upload tests/extract-camera-data tests/release tests/build-host-sync tests/lineage-ref tests/repo-publish tests/repo-publish-stage tests/extract-vendor-firmware tests/alpine-fetch-callers tests/alpine-fetch tests/tools-help tests/install-phone-initramfs tests/install-slot-descriptor; do
-  echo "# $t"
-  "$t"
-done
-echo "# tests/owl/conformance-test.js"
+
+# Slowest first so the run isn't left waiting on one at the end; one suite per
+# line after this block so two pull requests adding suites don't collide.
+suites=(
+  tests/pr-check
+  tests/kernel-pr-check
+  tests/install-phone
+  tests/install-guided
+  tests/release
+  tests/repo-publish
+  tests/phone-provision
+  tests/build-rootfs
+  tests/make-bundle
+  tests/release-signing
+  tests/boot-arch-label.py
+  tests/persistent-root-boot.py
+  tests/initramfs-root-policy.py
+  tests/bt-uart-gpio.py
+  tests/phone-smoke
+  tests/alarm-wake-test
+  tests/rootfs-placeholders
+  tests/rootfs-resolve
+  tests/nv-backup
+  tests/initramfs-grow
+  tests/images-layout
+  tests/boot-update-parity
+  tests/stage-boot-files
+  tests/build-packages-host-tools
+  tests/initramfs-reproducible
+  tests/device-overlays
+  tests/simplefb-trigger
+  tests/initramfs-steps
+  tests/storage-guard
+  tests/usb-product
+  tests/qml-parse
+  tests/grep-q-pipes
+  tests/boot-method
+  tests/capture
+  tests/modules-push
+  tests/kexec
+  tests/make-bundle-keys
+  tests/pinned-packages
+  tests/flame-probe
+  tests/dipper-probe
+  packages/omamobile-firstboot/test/all
+  packages/omamobile-device-felix/test/all
+  packages/omamobile-device-lynx/test/all
+  packages/omamobile-device-panther/test/all
+  tests/local-builds
+  tests/phone-install-package
+  tests/publish-kernel
+  tests/fetch-toolchain
+  tests/release-upload
+  tests/extract-camera-data
+  tests/build-host-sync
+  tests/lineage-ref
+  tests/repo-publish-stage
+  tests/extract-vendor-firmware
+  tests/alpine-fetch-callers
+  tests/alpine-fetch
+  tests/tools-help
+  tests/install-phone-initramfs
+  tests/install-slot-descriptor
+  tests/bluejay-root-ready.py
+  tests/phone-ssh
+  tests/ncm-transfer
+  tests/module-load-once
+  tests/power-ab/samples.py
+)
+# One suite per line from here on, so two pull requests that each add one
+# don't meet in the same line
+suites+=(tests/review-lessons)
+suites+=(tests/review-round.py)   # against a stand-in for gh
+suites+=(tests/head-pipes)   # no pipefail script pipes into head
+suites+=(tests/factory-index)   # the build index of Google's factory images, against a made-up zip
+suites+=(tests/phone-demo-notes)
+suites+=(tests/phone-demo-display)   # the screen-capture display check, against a made-up /sys
+suites+=(tests/perf-compare.py)   # the speed comparison, against a made-up Hyprland and adb
+suites+=(tests/chroot-extractors)
+suites+=(tests/repo-push)
+suites+=(tests/rootfs-smoke-link)   # the smoke test's install-link checks, on small made-up images
+suites+=(tests/build-packages-deps)   # a package's dependencies into the build container, behind a library change too
+suites+=(tests/build-packages-cache)   # a forced same-version rebuild drops the stale cached package
+suites+=(tests/mark-slot-b)
+suites+=(tests/fetch-ndk)   # the pinned Android NDK's fetch, against a local archive and stand-ins
+suites+=(tests/rootfs-first-boot)
+suites+=(tests/malibu-stock-kms-probe)
+suites+=(tests/husky-deadman-blocked)   # the charger check reads modprobe's configuration, not the files
+suites+=(tests/dtb-reservations.py)   # the packer's warning about live reservations the stage 2 DTB lacks, on made-up trees
+suites+=(tests/mtk-lk-images)
+
 if command -v node >/dev/null; then
-  node tests/owl/conformance-test.js
+  suites+=(tests/owl/conformance-test.js)
 else
+  echo "# tests/owl/conformance-test.js"
   echo "ok - # skip: no node"
 fi
+
 shopt -s nullglob
 latest=""
 for f in out/omamobile-rootfs-*-aarch64.img.zst; do latest=$f; done
 if [[ -n $latest ]]; then
-  echo "# tests/rootfs-smoke $latest"
-  tests/rootfs-smoke "$latest"
+  suites+=(tests/rootfs-smoke)
 else
   echo "ok - # skip: no root image in out/ for tests/rootfs-smoke (tools/build-rootfs)"
 fi
 
-python3 tests/bluejay-root-ready.py
-echo "# tests/phone-ssh"
-tests/phone-ssh
-echo "# tests/ncm-transfer"
-tests/ncm-transfer
-echo "# tests/module-load-once"
-tests/module-load-once
-# One suite per line from here on, so two pull requests that each add one
-# don't meet in the same line
-echo "# tests/power-ab/samples.py"
-python3 tests/power-ab/samples.py
-echo "# tests/review-lessons"
-tests/review-lessons
-echo "# tests/review-round.py"   # against a stand-in for gh
-python3 tests/review-round.py
-echo "# tests/head-pipes"   # no pipefail script pipes into head
-tests/head-pipes
-echo "# tests/factory-index"   # the build index of Google's factory images, against a made-up zip
-tests/factory-index
-echo "# tests/phone-demo-notes"
-tests/phone-demo-notes
-echo "# tests/phone-demo-display"   # the screen-capture display check, against a made-up /sys
-tests/phone-demo-display
-echo "# tests/perf-compare.py"   # the speed comparison, against a made-up Hyprland and adb
-python3 tests/perf-compare.py
-echo "# tests/install-guided"   # the guided install, against stand-ins for the phone and this computer's network
-tests/install-guided
-echo "# tests/chroot-extractors"
-tests/chroot-extractors
-echo "# tests/repo-push"
-tests/repo-push
-echo "# tests/rootfs-smoke-link"   # the smoke test's install-link checks, on small made-up images
-tests/rootfs-smoke-link
-echo "# tests/build-packages-deps"   # a package's dependencies into the build container, behind a library change too
-tests/build-packages-deps
-echo "# tests/build-packages-cache"   # a forced same-version rebuild drops the stale cached package
-tests/build-packages-cache
-echo "# tests/mark-slot-b"
-tests/mark-slot-b
-echo "# tests/fetch-ndk"   # the pinned Android NDK's fetch, against a local archive and stand-ins
-tests/fetch-ndk
-echo "# tests/rootfs-first-boot"
-tests/rootfs-first-boot
-echo "# tests/malibu-stock-kms-probe"
-tests/malibu-stock-kms-probe
-echo "# tests/husky-deadman-blocked"   # the charger check reads modprobe's configuration, not the files
-tests/husky-deadman-blocked
-echo "# tests/dtb-reservations.py"   # the packer's warning about live reservations the stage 2 DTB lacks, on made-up trees
-python3 tests/dtb-reservations.py
-echo "# tests/mtk-lk-images"
-tests/mtk-lk-images
+tmo=${OMAMOBILE_TEST_TIMEOUT:-1800}
+jobs=${OMAMOBILE_TEST_JOBS:-$(nproc 2>/dev/null || echo 1)}
+((jobs > 8)) && jobs=8
+((jobs < 1)) && jobs=1
+out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
+failed=() reported=()
+
+run() {
+  local idx=$1 s=$2 rc=0
+  local -a cmd
+  case $s in
+    *.py) cmd=(python3 "$s") ;;
+    *.js) cmd=(node "$s") ;;
+    tests/rootfs-smoke) cmd=(tests/rootfs-smoke "$latest") ;;
+    *) cmd=("./$s") ;;
+  esac
+  # Non-interactive background jobs (`&`) inherit SIG_IGN for SIGINT and SIGQUIT,
+  # preventing suites such as tests/install-phone from trapping SIGINT.
+  set +e
+  {
+    echo "# $s"
+    python3 -I -c '
+import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])
+' timeout -k 10 "$tmo" "${cmd[@]}"
+  } > "$out/$idx.log" 2>&1
+  rc=$?
+  ((rc == 124)) && echo "# $s: stopped after ${tmo}s" >> "$out/$idx.log"
+  echo "$rc" > "$out/$idx.rc.tmp" && mv "$out/$idx.rc.tmp" "$out/$idx.rc"
+  set -e
+}
+
+report() {
+  local f idx rc s
+  for f in "$out"/*.rc; do
+    [[ -e $f ]] || continue
+    idx=$(basename "$f" .rc); rc=$(<"$f"); s=${suites[$idx]}
+    cat "$out/$idx.log"
+    if [[ $rc == 0 ]]; then echo "ok - $s"; else echo "not ok - $s"; failed+=("$s"); fi
+    reported+=("$idx")
+    rm -f "$f" "$out/$idx.log"
+  done
+}
+
+running=0
+for idx in "${!suites[@]}"; do
+  if ((running >= jobs)); then wait -n || true; running=$((running - 1)); report; fi
+  run "$idx" "${suites[$idx]}" &
+  running=$((running + 1))
+done
+wait || true
+report
+
+for idx in "${!suites[@]}"; do
+  s=${suites[$idx]}
+  [[ " ${reported[*]} " == *" $idx "* ]] && continue
+  [[ -e $out/$idx.log ]] && cat "$out/$idx.log"
+  echo "not ok - $s (no result)"; failed+=("$s")
+done
+
+if ((${#failed[@]})); then
+  echo "failed: ${failed[*]}" >&2
+  exit 1
+fi
+echo "ok - all ${#suites[@]} suites"
