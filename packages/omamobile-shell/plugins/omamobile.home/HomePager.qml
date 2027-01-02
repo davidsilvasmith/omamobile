@@ -82,7 +82,7 @@ ListView {
     settle.stop()
     samples = HomeModel.addSample([], pager.clock(), contentX)
   }
-  onContentXChanged: if (dragging) samples = HomeModel.addSample(samples, pager.clock(), contentX)
+  onContentXChanged: if (dragging) HomeModel.addSampleInPlace(samples, pager.clock(), contentX)
   onDragEnded: {
     var speed = HomeModel.speedOf(samples, pager.clock())
     slideTo(HomeModel.pageAfterSwipe(contentX - originX, width, count, speed), speed)

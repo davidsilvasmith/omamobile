@@ -177,6 +177,22 @@ Item {
       verify(fakeDrawer.opened, "a short flick up opens it")
     }
 
+    function test_flick_back_after_old_positions_expire() {
+      // Cross the opening threshold and keep moving past the 200 ms
+      // history window. Only the last 100 ms should set the speed.
+      var t = touchEvent(view)
+      t.press(0, view, empty.x, 700).commit()
+      for (const travel of [40, 80, 120, 160, 200, 240, 280, 320, 360, 320, 280]) {
+        view.now += 50
+        t.move(0, view, empty.x, 700 - travel).commit()
+        tryCompare(fakeDrawer, "travel", travel)
+      }
+      t.release(0, view, empty.x, 420).commit()
+      compare(fakeDrawer.ends.length, 1)
+      compare(fakeDrawer.ends[0], 800, "the last two moves were down")
+      verify(!fakeDrawer.opened, "a downward flick wins even past a quarter of the way")
+    }
+
     function test_swipe_up_from_a_tile_does_not_launch() {
       swipeFinger(tile, 0, -250, 10, 20, 0)
       compare(fakeDrawer.begins, 1, "a swipe up from a tile is the drawer's")
